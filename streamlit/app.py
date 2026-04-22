@@ -150,15 +150,19 @@ st.markdown("""
     }
     
     [data-testid="stElementContainer"] {
-        align-items: center;        
+        align-self: center;        
     }
 
     div.stButton > button {
-        background-color: #E5B1B6 !important;
-        color: #3C2A21 !important;
+        background-color: #3C2A21 !important;
+        color: #ffffff !important;
         border-radius: 25px !important;
         border: none !important;
         width: 100%;
+    }
+            
+    [data-testid="stButton"] > button > div > p {
+        color: #ffffff !important;        
     }
             
     [data-testid="stFileUploaderDropzoneInstructions"] > div > span {            
@@ -203,6 +207,14 @@ st.markdown("""
     [data-testid="stSelectbox"],
     [data-testid="stSelectbox"] label {
         text-align: center;
+        margin: 0 auto;
+        justify-content: center;
+    }
+
+    /* Selector */          
+    .st-c4 {
+        width: 80%;
+        align-self: center;
         margin: 0 auto;
     }
 
@@ -308,7 +320,7 @@ st.divider()
 if uploaded_file is not None:
     image_bytes = uploaded_file.read()
     image = Image.open(BytesIO(image_bytes))
-    st.image(image, caption="Image uploadée", use_container_width=True)
+    st.image(image, caption="Photo importée", use_container_width=True)
 
     if st.button("Lancer l'analyse", type="primary"):
         try:
@@ -367,7 +379,7 @@ if uploaded_file is not None:
             with col_acne:
                 st.metric("Acné", "Oui" if acne_result["prediction"] == "acne" else "Non")
 
-            st.subheader("Ces produits vous correspondent :")
+            st.subheader("Nous vous recommandons :")
 
             if "error" in recommendation:
                 st.warning(recommendation["error"])
