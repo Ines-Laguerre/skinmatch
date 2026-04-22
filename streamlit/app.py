@@ -49,109 +49,104 @@ def get_image_as_base64(path):
 st.markdown("""
     <style>
     /* Importation des polices Google Fonts */
-    @import url('https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400..700;1,400..700&family=Montserrat:wght@300;400;500;600&display=swap');        
-    
-    /* On cible le conteneur spécifique du file uploader */
-    [data-testid="stFileUploader"] {
-        background-color: white;
-        border-radius: 20px;
-        padding: 40px;
-        border: 1px solid #F0E6E1;
-        box-shadow: 0 10px 25px rgba(0,0,0,0.05);
-        max-width: 600px;
-        margin: 0 auto 30px;
-    }
-    
-    /* On stylise la zone de drop (le rectangle en pointillés) */
-    [data-testid="stFileUploaderDropzone"] {
-        border: 2px dashed #E5B1B6 !important;
-        background-color: #FFF9F4 !important;
-    }            
+    @import url('https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400..700;1,400..700&family=Montserrat:wght@300;400;500;600&display=swap');
 
-    .custom-section {
-        background-color: #ffffff;
-        padding: 30px;
-        border-radius: 20px;
-        border: 1px solid #F0E6E1;
-        margin-bottom: 25px;
+    /* ─── LAYOUT GLOBAL ─────────────────────────────────────────────── */
+
+    [data-testid="stAppViewContainer"] {
+        background-color: #FFF9F4;
     }
 
-    /* Supprimer les marges par défaut de Streamlit en haut */
     .block-container {
-        padding-top: 0rem !important;
-        padding-bottom: 0rem !important;
+        max-width: 700px !important;
+        margin: 0 auto !important;
+        padding-top: 0 !important;
+        padding-bottom: 0 !important;
+        padding-left: 2rem !important;
+        padding-right: 2rem !important;
     }
+
+    /* ─── HEADER ────────────────────────────────────────────────────── */
 
     .full-width-gradient {
-        /* On force la largeur sur 100% de la fenêtre */
         width: 100vw;
         position: relative;
         left: 50%;
-        right: 50%;
         margin-left: -50vw;
-        margin-right: -50vw;
-        text-align: center;
-        
-        /* Dégradé */
         background: linear-gradient(180deg, #FAD0C4 0%, #FFF9F4 100%);
-        
-        /* Espacement interne */
         padding: 60px 0 30px;
         text-align: center;
         margin-bottom: 40px;
     }
 
     .header-content {
-        max-width: 800px; /* Pour que le texte ne soit pas trop étalé */
+        max-width: 800px;
         margin: 0 auto;
         padding: 0 20px;
     }
-            
-    .headings {
-        font-family: "Lora", serif;        
+
+    .main-title {
+        font-family: 'Lora', serif !important;
+        font-size: 42px;
+        font-weight: 500;
+        color: #3C2A21 !important;
+        text-align: center;
+        margin-bottom: 0;
     }
+
+    /* ─── TYPOGRAPHIE ───────────────────────────────────────────────── */
 
     p {
-        color: #3C2A21;
-    }
-    
-    .st-emotion-cache-1rsqh2s p {
-        color: #fff; !important        
-    }
-
-    /* Correction du fond global */
-    [data-testid="stAppViewContainer"] {
-        background-color: #FFF9F4;
-    }
-
-    /* Style pour le titre principal */
-    .main-title {
         color: #3C2A21 !important;
-        font-family: 'Lora', serif !important;
-        font-weight: 600;
-        font-size: 42px !important;
-        text-align: center;
-        font-weight: 500;
-        margin-bottom: 0px;
     }
-            
-    /* Style pour le sous-titre */
+
+    .headings {
+        font-family: 'Lora', serif;
+         color: #3C2A21 !important;
+    }
+
     .subtitle {
-        color: #3C2A21 !important;
-        font-family: 'serif';
-        font-size: 24px !important;
-        text-align: center;
+        font-family: serif;
+        font-size: 24px;
         font-weight: 400;
+        color: #3C2A21 !important;
+        text-align: center;
         margin-top: -10px;
     }
 
-    /* Correction de la zone d'upload */
-    [data-testid="stFileUploaderDropzone"] {
-        background-color: #ffffff !important;
-        border: 1px dashed #E5B1B6 !important;
+    /* ─── COMPOSANTS ────────────────────────────────────────────────── */
+
+    /* Carte générique */
+    .custom-section {
+        background-color: #fff;
+        padding: 30px;
+        border-radius: 20px;
+        border: 1px solid #F0E6E1;
+        margin-bottom: 25px;
     }
 
-    /* Style du bouton */
+    /* File uploader */
+    [data-testid="stFileUploader"] {
+        background-color: #fff;
+        border-radius: 20px;
+        padding: 40px;
+        border: 1px solid #F0E6E1;
+        box-shadow: 0 10px 25px rgba(0, 0, 0, 0.05);
+        max-width: 600px;
+        margin: 0 auto 30px;
+    }
+
+    [data-testid="stFileUploaderDropzone"] {
+        background-color: #FFF9F4 !important;
+        border: 2px dashed #E5B1B6 !important;
+    }
+
+    /* Bouton */
+    div.stButton {
+        display: flex;
+        justify-content: center;
+    }
+
     div.stButton > button {
         background-color: #E5B1B6 !important;
         color: #3C2A21 !important;
@@ -159,38 +154,81 @@ st.markdown("""
         border: none !important;
         width: 100%;
     }
-    
-    .st-emotion-cache-kt79cc .st-emotion-cache-1x4hur2:first-child {
-        color: #3C2A21;      
-    }
-    
-    /* cases à cocher */
-    [data-testid="stCheckbox"] p,
-    [data-testid="stMarkdownContainer"] p {
-        color: #3C2A21; !important;
-        text-align: center !important;
+            
+    [data-testid="stFileUploaderDropzoneInstructions"] > div > span {            
+        color: #3C2A21 !important;
     }
             
-    /* Centre le texte des étiquettes de checkbox */
-    .stCheckbox {
-        display: flex;
-        justify-content: center;
-        margin: 0 auto;
+    [data-testid="stWidgetLabel"] > span > [data-testid="stMarkdownContainer"] > p {
+        color: #3C2A21 !important;
         text-align: center;
     }
     
-    /* Centrer la checkbox "Tout me convient" spécifiquement */
-    .centered-checkbox {
-        display: flex;
-        justify-content: center;
-        margin-top: 20px;
+    [data-testid="stBaseButton-secondary"] p {
+        color: #fff !important;
+    }
+    
+    [data-testid="stWidgetLabel"] {
+        color: #3C2A21 !important;
     }
             
-    /* Type de produits */
-    .st.selectbox {
-        text-align: center;        
+    
+
+    /* ─── FORMULAIRE ────────────────────────────────────────────────── */
+
+    /* Checkboxes */
+    [data-testid="stCheckbox"] {
+        display: flex;
+        justify-content: center;
+        align-items: center;
     }
-    </style>
+
+    [data-testid="stCheckbox"] p,
+    [data-testid="stMarkdownContainer"] p {
+        color: #3C2A21;
+        text-align: center;
+    }
+
+    [data-testid="stHorizontalBlock"] {
+        justify-content: center !important;
+    }
+
+    /* Selectbox */
+    [data-testid="stSelectbox"],
+    [data-testid="stSelectbox"] label {
+        text-align: center;
+        margin: 0 auto;
+    }
+
+    /* Radio */
+    [data-testid="stRadio"] {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+    }
+
+    [data-testid="stRadio"] > label {
+        text-align: center;
+    }
+
+    [data-testid="stRadio"] [role="radiogroup"] {
+        justify-content: center;
+    }
+
+    /* ─── RÉSULTATS ─────────────────────────────────────────────────── */
+
+    [data-testid="stMetric"] {
+        text-align: center;
+    }
+
+    [data-testid="stImage"] {
+        display: flex;
+        justify-content: center;
+    }
+
+    hr {
+        margin: 20px auto !important;
+    }
     """, unsafe_allow_html=True)
 
 # Création d'une section "Header"
