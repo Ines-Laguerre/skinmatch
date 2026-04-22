@@ -5,8 +5,6 @@ import requests
 import streamlit as st
 from PIL import Image
 
-import base64
-
 st.set_page_config(page_title="GlowUp AI", layout="centered")
 
 ACNE_API_URL = os.getenv("ACNE_API_URL", "http://acne:8000/predict")
@@ -33,16 +31,6 @@ PRICE_BAND_OPTIONS = {
 }
 
 ## Style
-
-# Pour intégrer l'image en fond transparent dans votre header HTML
-# (en attendant d'avoir un hébergement pour l'image)
-def get_image_as_base64(path):
-    with open(path, "rb") as image_file:
-        return base64.b64encode(image_file.read()).decode()
-
-# Téléchargez le PNG ci-dessous et placez-le dans le même dossier
-# que votre script Streamlit sous le nom "logo_glowup.png"
-# logo_base64 = get_image_as_base64("logo-glowup-ai.png")
 
 # Injection de CSS personnalisé
 
@@ -247,9 +235,10 @@ st.markdown("""
     hr {
         margin: 20px auto !important;
     }
+
     """, unsafe_allow_html=True)
 
-# Création d'une section "Header"
+# Header
 st.markdown("""
     <div class="full-width-gradient">
         <div class="header-content">
@@ -317,6 +306,9 @@ price_band = PRICE_BAND_OPTIONS[price_band_label]
 
 st.divider()
 
+
+# --- Résultats ---
+
 if uploaded_file is not None:
     image_bytes = uploaded_file.read()
     image = Image.open(BytesIO(image_bytes))
@@ -371,7 +363,7 @@ if uploaded_file is not None:
                 product_response.raise_for_status()
                 recommendation = product_response.json()
 
-            st.success("Voici les résultats :")
+            st.success("Selon notre analyse :")
 
             col_skin, col_acne = st.columns(2)
             with col_skin:
@@ -379,7 +371,7 @@ if uploaded_file is not None:
             with col_acne:
                 st.metric("Acné", "Oui" if acne_result["prediction"] == "acne" else "Non")
 
-            st.subheader("Nous vous recommandons :")
+            st.subheader("Nous vous recommandons ces produits :")
 
             if "error" in recommendation:
                 st.warning(recommendation["error"])
