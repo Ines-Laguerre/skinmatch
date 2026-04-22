@@ -64,6 +64,7 @@ st.markdown("""
         padding-bottom: 0 !important;
         padding-left: 2rem !important;
         padding-right: 2rem !important;
+        justify-items: center !important;
     }
 
     /* ─── HEADER ────────────────────────────────────────────────────── */
@@ -134,6 +135,7 @@ st.markdown("""
         box-shadow: 0 10px 25px rgba(0, 0, 0, 0.05);
         max-width: 600px;
         margin: 0 auto 30px;
+        justify-items: center;
     }
 
     [data-testid="stFileUploaderDropzone"] {
@@ -145,6 +147,10 @@ st.markdown("""
     div.stButton {
         display: flex;
         justify-content: center;
+    }
+    
+    [data-testid="stElementContainer"] {
+        align-items: center;        
     }
 
     div.stButton > button {
