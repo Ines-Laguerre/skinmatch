@@ -47,8 +47,12 @@ def load_model(model_path: str, device: Optional[str] = None) -> tuple[torch.nn.
         "cuda" if torch.cuda.is_available() else "cpu"
     )
 
-    # Ajout de weights_only=True par sécurité (bonne pratique PyTorch récente)
-    checkpoint: dict = torch.load(model_path, map_location=resolved_device, weights_only=False)
+    # weights_only=True par sécurité (évite la désérialisation de code arbitraire) ;
+    # fallback vers False si le checkpoint contient des objets non pris en charge.
+    try:
+        checkpoint: dict = torch.load(model_path, map_location=resolved_device, weights_only=True)
+    except Exception:
+        checkpoint = torch.load(model_path, map_location=resolved_device, weights_only=False)
     metadata: dict   = checkpoint.get("metadata", {})
 
     num_classes: int = int(metadata.get("num_classes", NUM_CLASSES))

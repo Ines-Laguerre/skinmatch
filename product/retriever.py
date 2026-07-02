@@ -42,6 +42,16 @@ def _get_collection():
     return _collection
 
 
+def _get_groq_client() -> Groq:
+    api_key = os.environ.get("GROQ_API_KEY")
+    if not api_key:
+        raise RuntimeError(
+            "GROQ_API_KEY manquante : renseignez-la dans le fichier .env "
+            "(voir .env.example) pour activer les explications et la routine."
+        )
+    return Groq(api_key=api_key)
+
+
 def _build_query(skin_type: str, acne: bool, preferences: dict) -> str:
     parts = [f"skincare product for {skin_type} skin"]
     if acne:
@@ -106,7 +116,7 @@ def _generate_explanation(product_doc: str, skin_type: str, acne: bool, preferen
     if prefs:
         profile += f", préférences : {', '.join(prefs)}"
 
-    client = Groq(api_key=os.environ["GROQ_API_KEY"])
+    client = _get_groq_client()
     response = client.chat.completions.create(
         model="llama-3.3-70b-versatile",
         messages=[
@@ -128,12 +138,9 @@ def _generate_explanation(product_doc: str, skin_type: str, acne: bool, preferen
     return response.choices[0].message.content
 
 def routine_with_llm(routine: dict, skin_type: str, acne: bool) -> str:
-    import os
-    from groq import Groq
+    client = _get_groq_client()
 
-    client = Groq(api_key=os.environ["GROQ_API_KEY"])
-
-    # 1. FIX: On boucle sur la 'routine' envoyée, pas sur le dictionnaire brut ROUTINE_STEPS
+    # On boucle sur la 'routine' envoyée, pas sur le dictionnaire brut ROUTINE_STEPS
     routine_text = ""
     for moment, steps in routine.items():
         routine_text += f"\n{moment.upper()}:\n"
@@ -180,11 +187,34 @@ def routine_with_llm(routine: dict, skin_type: str, acne: bool) -> str:
     return response.choices[0].message.content
 
 
+# Formes "négatives" qui transforment un mot à éviter en atout : il ne faut PAS
+# rejeter un "oil-free serum" à cause de "oil", ni un "non-comedogenic" à cause de "comedogenic".
+_SAFE_AFTER = ("-free", " free", "-control", " control")
+_SAFE_BEFORE = ("non-", "non ", "no ", "sans ")
+
+
+def _is_disallowed(name: str, word: str) -> bool:
+    """True si `word` apparaît comme un défaut réel (et non sous une forme négative)."""
+    idx = name.find(word)
+    while idx != -1:
+        before = name[:idx]
+        after = name[idx + len(word):]
+        negated = (
+            any(before.endswith(p) for p in _SAFE_BEFORE)
+            or any(after.startswith(s) for s in _SAFE_AFTER)
+        )
+        if not negated:
+            return True
+        idx = name.find(word, idx + len(word))
+    return False
+
+
 def is_compatible(meta: dict, skin_type: str) -> bool:
-    """Vérifie que le produit ne contient pas d'ingrédients déconseillés."""
+    """Vérifie que le produit ne contient pas d'ingrédients déconseillés,
+    en ignorant les formes négatives ('oil-free', 'non-comedogenic', ...)."""
     rules = SKIN_RULES.get(skin_type, {})
-    name  = meta.get("name", "").lower()
-    return not any(word in name for word in rules.get("avoid", []))
+    name = meta.get("name", "").lower()
+    return not any(_is_disallowed(name, word) for word in rules.get("avoid", []))
 
 
 # 2. FIX: Il FAUT garder cette fonction dé-commentée, c'est elle qui interroge ChromaDB !
@@ -270,10 +300,8 @@ def recommend(skin_type: str, acne: bool, preferences: dict) -> dict:
 
     results = _query(query_text, where, n_results=5)
 
+    # Fallback : si les filtres stricts ne renvoient rien, on relance sans filtre
     if not results["ids"][0] and where:
-        results = _query(query_text, None, n_results=5)
-
-    if not results["ids"][0]:
         results = _query(query_text, None, n_results=5)
 
     if not results["ids"][0]:
@@ -291,22 +319,25 @@ def recommend(skin_type: str, acne: bool, preferences: dict) -> dict:
         "is_clean":      meta["is_clean"],
     }
 
-    # 3. FIX: On dé-commente la création de la routine !
     routine_complete = _build_routine_steps(skin_type, acne, main_product_dict, preferences)
-    
-    # 4. FIX: On passe bien `routine_complete` à l'influenceur LLM
-    validated_routine = routine_with_llm(
-        routine=routine_complete,
-        skin_type=skin_type,
-        acne=acne
-    )
 
-    explanation = _generate_explanation(
-        doc,
-        skin_type,
-        acne,
-        preferences
-    )
+    # Les appels LLM (Groq) ne doivent jamais faire échouer /recommend :
+    # en cas de clé manquante ou de rate-limit, on dégrade gracieusement.
+    try:
+        validated_routine = routine_with_llm(
+            routine=routine_complete,
+            skin_type=skin_type,
+            acne=acne,
+        )
+    except Exception as e:
+        validated_routine = None
+        print(f"[warn] Routine LLM indisponible : {e}")
+
+    try:
+        explanation = _generate_explanation(doc, skin_type, acne, preferences)
+    except Exception as e:
+        explanation = "Explication personnalisée momentanément indisponible."
+        print(f"[warn] Explication LLM indisponible : {e}")
     
     return {
         "product_name":  meta["name"],
