@@ -1,150 +1,189 @@
-## Installation
+# GlowUp AI
 
-### 1. Installer uv
+Skin analysis and skincare product recommendation app.
+
+From a face photo, the application:
+1. **detects acne** (vision model, `acne` service)
+2. **detects skin type** oily / dry / normal (vision model, `oily` service)
+3. **recommends products** tailored to the diagnosis via semantic search (Chroma RAG + Groq, `product` service)
+
+Everything is exposed through a **Streamlit** interface ("GlowUp AI")
+
+---
+
+## Installation (local development)
+
+### 1. Install uv
 
 **Mac / Linux**
+```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
+```
 
 **Windows (PowerShell)**
+```bash
 powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
 
-Relancer le terminal après installation.
+Restart the terminal after installation.
 
-### 2. Installer les dépendances et lancer
+### 2. Install dependencies
 
+```bash
 uv sync
+```
 
-## Données
+---
 
-Les datasets bruts sont inclus dans le repo (`data/raw/`) pour faciliter 
-la reproductibilité dans le cadre du projet. Il s'agit de datasets publics 
-disponibles sur Kaggle :
+## Data
+
+The raw datasets are included in the repo (`data/raw/`) to make the project reproducible. They are public datasets available on Kaggle:
 - [Oily, Dry and Normal Skin Types](https://www.kaggle.com/datasets/shakyadissanayake/oily-dry-and-normal-skin-types-dataset)
 - [Acne Dataset](https://www.kaggle.com/datasets/nayanchaure/acne-dataset)
 - [Skincare Products and their Ingredients](https://www.kaggle.com/datasets/eward96/skincare-products-and-their-ingredients)
 - [Amazon Skincare Products](https://www.kaggle.com/datasets/namantrisoliya/amazon-skincare-products)
 - [Dermstore Skincare Products](https://www.kaggle.com/datasets/crawlfeeds/dermstore-skincare-products-and-ingredients-dataset)
 
+### Generated data
+
+In addition to the public datasets, the skin-type training set was augmented with
+**AI-generated face images produced with Google Gemini**, stored in
+`data/raw/skin_images/generated_dataset/`. They are organized by class:
+
+| Class    | Images |
+|----------|--------|
+| `dry`    | 303    |
+| `normal` | 304    |
+| `oily`   | 309    |
+
+These synthetic images were generated to balance the classes and add diversity to the
+oily / dry / normal skin-type dataset.
+
+---
+
 # Docker
 
-Docker garantit que l'application tourne de façon **identique sur toutes les machines** (Mac M1, Windows, Linux), sans problème de version Python, de librairie système ou de variable d'environnement.
+Docker guarantees that the app runs **identically on every machine**.
 
-> **Règle d'or** : Docker est réservé à l'**intégration** et à la **démo**.  
+> **Golden rule**: Docker is reserved for **integration** and **demo**.
 
-## Prérequis
+## Prerequisites
 
-Vérifier que Docker est bien lancé :
+Make sure Docker is running:
 
 ```bash
 docker --version
-docker-compose --version
+docker compose version
 ```
 
 ---
 
-## Structure des conteneurs
+## Container architecture
+
+The app is made of **4 services** orchestrated by `docker-compose.yml`:
 
 ```
 skinmatch/
-├── docker-compose.yml     ← orchestre les 2 conteneurs
-├── api/
-│   └── Dockerfile         ← conteneur FastAPI (port 8000)
-└── app/
-    └── Dockerfile         ← conteneur Streamlit (port 8501)
+├── docker-compose.yml     ← orchestrates the 4 containers
+├── streamlit/
+│   └── Dockerfile         ← Streamlit interface (port 8501)
+├── acne/
+│   └── Dockerfile         ← FastAPI acne detection (internal port 8000)
+├── oily/
+│   └── Dockerfile         ← FastAPI skin type detection (internal port 8000)
+└── product/
+    └── Dockerfile         ← FastAPI product recommendation (internal port 8000)
 ```
 
-Le modèle Vision et le vectorstore Chroma **ne sont pas dans les conteneurs**.
-Ils sont montés en local via des volumes. 
-Pas besoin de rebuilder l'image quand le modèle change.
+Each vision API (`acne`, `oily`) exposes a `POST /predict` and a `GET /health` endpoint.
+The `product` API exposes `POST /recommend` and `GET /health`.
+The `streamlit` service calls them by container name (internal Docker network):
+
+| Variable          | Value (internal Docker network)  |
+|-------------------|----------------------------------|
+| `ACNE_API_URL`    | `http://acne:8000/predict`       |
+| `OILY_API_URL`    | `http://oily:8000/predict`       |
+| `PRODUCT_API_URL` | `http://product:8000/recommend`  |
+
+The vision models (`.tflite` / checkpoints) are **baked into the images** at build time
+(`acne/models/`, `oily/models/`). The `product` service's Chroma vectorstore is persisted
+in a **named volume** `chroma_db` (populated on first startup, ~3 min).
 
 ---
 
-## Lancement
+## Environment variables
 
-### Premier lancement (build des images, ~5-10 min)
+Only the `product` service needs an API key (Groq, used to generate the recommendations).
 
-```bash
-docker-compose up --build
-```
-
-### Lancements suivants (instantané)
-
-```bash
-docker-compose up
-```
-
-### Arrêt
-
-```bash
-# Arrêt propre (Ctrl+C puis)
-docker-compose down
-
-# Arrêt + suppression des volumes (reset complet)
-docker-compose down -v
-```
-
----
-
-## Accès aux services
-
-| Service | URL | Description |
-|---------|-----|-------------|
-| Streamlit (frontend) | http://localhost:8501 | Interface utilisateur |
-| FastAPI (backend) | http://localhost:8000 | API REST |
-| Documentation API | http://localhost:8000/docs | Swagger auto-généré |
-| Health check | http://localhost:8000/health | Vérification API |
-
----
-
-## Variables d'environnement
-
-Créer un fichier `.env` à la racine à partir du template :
+Create a `.env` file at the root from the template:
 
 ```bash
 cp .env.example .env
 ```
 
-Puis remplir les valeurs dans `.env` :
+Then fill in the value in `.env`:
 
 ```bash
-MISTRAL_API_KEY=your_mistral_api_key_here
-HF_TOKEN=your_huggingface_token_here
-API_URL=http://localhost:8000
+GROQ_API_KEY=your_groq_api_key_here
 ```
 
-> ⚠️ `.env` est dans le `.gitignore` pour ne jamais le commiter.  
-> `.env.example` est commité pour montrer la structure sans les valeurs.
+> `.env` is in `.gitignore` so it is never committed.
+> `.env.example` is committed to show the structure without the values.
 
 ---
 
-## Volumes — comment ça marche
+## Running
 
-Les volumes connectent des dossiers en local aux dossiers dans les conteneurs :
+### First launch (image build, ~5-10 min)
 
-```
-En local                    Conteneur API
-─────────────────────────────────────────────
-./data/              ←→   /app/data/
-./vision/models/     ←→   /app/vision/models/
-./rag/vectorstore/   ←→   /app/rag/vectorstore/
+```bash
+docker compose up --build
 ```
 
-**Conséquence pratique** : quand vous entraînez un nouveau modèle en local avec `uv run python vision/train.py`, le checkpoint `.pt` sauvegardé dans `vision/models/` est **immédiatement disponible** dans le conteneur API sans rebuild.
+> On first startup, the `product` service downloads the embedding model and builds
+> the Chroma vectorstore (200 s `start_period` in the healthcheck): the recommendation
+> tab may be unavailable for ~3 min.
+
+### Subsequent launches (instant)
+
+```bash
+docker compose up
+```
+
+### Stop
+
+```bash
+# Clean stop (Ctrl+C then)
+docker compose down
+
+# Stop + remove volumes (full reset of the Chroma vectorstore)
+docker compose down -v
+```
 
 ---
 
-### Pour tester l'intégration complète (J7-J8)
+## Accessing the services
 
-```bash
-docker-compose up --build
-# Ouvrir localhost:8501 et tester le pipeline complet
-```
+From the host machine, each API is exposed on a distinct port:
 
-### Pour la démo Demoday
+| Service                     | URL                            | Description                     |
+|-----------------------------|--------------------------------|---------------------------------|
+| Streamlit (frontend)        | http://localhost:8501          | GlowUp AI user interface        |
+| Acne API (FastAPI)          | http://localhost:8001          | Acne detection                  |
+| — docs / health             | http://localhost:8001/docs · `/health` | Auto-generated Swagger |
+| Skin type API (FastAPI)     | http://localhost:8002          | Oily/dry skin detection         |
+| — docs / health             | http://localhost:8002/docs · `/health` | Auto-generated Swagger |
+| Product API (FastAPI)       | http://localhost:8003          | Product recommendation (RAG)    |
+| — docs / health             | http://localhost:8003/docs · `/health` | Auto-generated Swagger |
 
-```bash
-docker-compose up
-# L'application est prête sur localhost:8501
-```
+> Note: internally, all containers communicate on port `8000`; the `8001/8002/8003`
+> mapping only concerns host access.
 
 ---
+
+### For demo
+
+```bash
+docker compose up
+# The app is ready at http://localhost:8501
+```
