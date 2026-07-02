@@ -61,7 +61,7 @@ oily / dry / normal skin-type dataset.
 
 ---
 
-## Results — model performance
+## Results
 
 All models are **MobileNetV2** (transfer learning). Metrics below come from the training
 notebooks (`notebooks/acne/`, `notebooks/oily/`).
@@ -74,9 +74,9 @@ Reliable out of the box on the Kaggle acne dataset.
 |-------------|----------|---------------|
 | Validation  | **0.982** | **0.982**    |
 
-Per-class (validation): acne — precision 0.96 / recall 1.00 · normal — precision 1.00 / recall 0.97.
+Per-class (validation): acne (precision 0.96 / recall 1.00) and normal (precision 1.00 / recall 0.97)
 
-### Skin type (oily / dry / normal) — the key finding
+### Skin type (oily / dry / normal)
 
 The first model, trained on the **raw Kaggle** skin-type dataset, performed **barely above
 chance** (3 classes → random ≈ 0.33). Diagnosis: noisy, poorly framed images.
@@ -86,28 +86,23 @@ Two levers fixed it: (1) a **clean, balanced dataset generated with Gemini**, an
 
 | Model (test set)                     | Accuracy   | F1 (weighted) |
 |--------------------------------------|------------|---------------|
-| Baseline — raw Kaggle data           | 0.297      | 0.222         |
-| **Final — generated data + face crop** | **0.949** | **0.949**    |
+| Baseline (raw Kaggle data)           | 0.297      | 0.222         |
+| **Final (generated data + face crop)** | **0.949** | **0.949**    |
 
-Per-class (final model, validation): dry F1 0.90 · normal F1 0.88 · oily F1 0.98.
+Per-class (final model, validation): dry (F1 0.90), normal (F1 0.88), oily (F1 0.98).
 
-> **Takeaway:** the gain came from **data quality and preprocessing, not from a bigger model** —
+> **Takeaway:** the gain came from **data quality and preprocessing, not from a bigger model**
 > same MobileNetV2, ×3 accuracy.
 
 ---
 
 ## Business conclusions
 
-- **Reliable diagnosis is the foundation.** A recommendation is only trustworthy if the
-  underlying diagnosis is. Acne detection (98%) and the final skin-type model (95%) are
-  accurate enough to drive product recommendations users can rely on.
-- **Data beats model size.** The skin-type breakthrough came from fixing the dataset
-  (generation + face cropping), not from a heavier architecture — cheaper to run and to iterate.
-- **A generated dataset is a viable lever** when labelled, rights-cleared real images are
-  scarce — provided it is validated against real images (biais to monitor, see *Limitations*).
-- **Cost stays near zero:** public datasets, open-source models, no permanent GPU, and the
+- A recommendation is only trustworthy if the underlying diagnosis is. Acne detection (98%) and the final skin-type model (95%) are accurate enough to drive product recommendations users can rely on.
+- The skin-type breakthrough came from fixing the dataset, not from a heavier architecture.
+- Cost stays near zero: public datasets, open-source models, no permanent GPU, and the
   LLM served via Groq's free tier (rate-limited, sufficient for the project scope).
-- **Next steps:** collect more real-world images to confirm generalization, add a
+- Next steps: collect more real-world images to confirm generalization, add a
   dermatologist review loop, and address product cold-start in the recommender.
 
 ---
