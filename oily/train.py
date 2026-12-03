@@ -10,6 +10,7 @@ from pathlib import Path
 import torch
 from dataset import (
     DEFAULT_DATA_DIR,
+    add_extra_samples,
     describe_splits,
     list_samples,
     make_loaders,
@@ -133,6 +134,11 @@ def save_checkpoint(model: nn.Module, path: Path, metadata: dict) -> None:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
+    parser.add_argument(
+        "--extra-data-dir",
+        type=Path,
+        help="Images labellisées pour le réentraînement (<dossier>/<classe>/), ajoutées au train seulement.",
+    )
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--epochs", type=int, default=15)
@@ -151,6 +157,8 @@ def main() -> None:
     args = parse_args()
     set_seed(args.seed)
     splits = split_samples(*list_samples(args.data_dir), args.seed)
+    if args.extra_data_dir:
+        splits = add_extra_samples(splits, args.extra_data_dir)
     describe_splits(splits)
     if args.dry_run:
         return

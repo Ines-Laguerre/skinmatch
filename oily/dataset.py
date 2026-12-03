@@ -34,10 +34,11 @@ def list_samples(data_dir: Path) -> Split:
     paths: list[Path] = []
     labels: list[int] = []
     for label, class_name in enumerate(CLASS_NAMES):
+        class_dir = data_dir / class_name
+        if not class_dir.is_dir():
+            continue
         files = sorted(
-            p
-            for p in (data_dir / class_name).iterdir()
-            if p.suffix.lower() in IMAGE_EXTENSIONS
+            p for p in class_dir.iterdir() if p.suffix.lower() in IMAGE_EXTENSIONS
         )
         paths.extend(files)
         labels.extend([label] * len(files))
@@ -56,6 +57,16 @@ def split_samples(paths: list[Path], labels: list[int], seed: int) -> dict[str, 
         "train": (train_p, train_l),
         "val": (val_p, val_l),
         "test": (test_p, test_l),
+    }
+
+
+def add_extra_samples(splits: dict[str, Split], extra_dir: Path) -> dict[str, Split]:
+    """Ajoute des images labellisées (réentraînement) au train uniquement : val et test restent figés."""
+    extra_paths, extra_labels = list_samples(extra_dir)
+    train_paths, train_labels = splits["train"]
+    return {
+        **splits,
+        "train": (train_paths + extra_paths, train_labels + extra_labels),
     }
 
 
