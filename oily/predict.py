@@ -93,22 +93,18 @@ def preprocess_image(image_input: Union[str, Path, Image.Image], use_face_detect
                 result = detector.detect(mp_image)
 
                 if result.detections:
+                    # Recadrage strict sur la bbox, sans marge : identique au notebook d'entraînement.
                     bbox = result.detections[0].bounding_box
-                    margin = 0.2
-                    x = max(0, int(bbox.origin_x - bbox.width * margin))
-                    y = max(0, int(bbox.origin_y - bbox.height * margin))
-                    w_crop = int(bbox.width * (1 + margin * 2))
-                    h_crop = int(bbox.height * (1 + margin * 2))
-                    
-                    crop = image_bgr[y:y+h_crop, x:x+w_crop]
+                    x, y = max(0, bbox.origin_x), max(0, bbox.origin_y)
+                    crop = image_bgr[y:min(h, bbox.origin_y + bbox.height), x:min(w, bbox.origin_x + bbox.width)]
                     if crop.size > 0:
                         image_bgr = crop
         except Exception as e:
             print(f"Face detection failed: {e}. Using original image.")
 
-    # Resize final et retour en PIL RGB
-    resized = cv2.resize(image_bgr, (224, 224), interpolation=cv2.INTER_CUBIC)
-    return Image.fromarray(cv2.cvtColor(resized, cv2.COLOR_BGR2RGB))
+    # Resize PIL bicubique, comme à l'entraînement (cv2 et PIL n'interpolent pas à l'identique).
+    image_rgb = Image.fromarray(cv2.cvtColor(image_bgr, cv2.COLOR_BGR2RGB))
+    return image_rgb.resize((224, 224), resample=Image.BICUBIC)
 
 
 def predict_image(
