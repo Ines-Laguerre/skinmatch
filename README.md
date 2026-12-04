@@ -282,3 +282,61 @@ From the host machine, each API is exposed on a distinct port:
 docker compose up
 # The app is ready at http://localhost:8501
 ```
+
+---
+
+# Deployment
+
+Production runs on Hugging Face Spaces, one Docker Space per service
+(decision record: [`docs/adr/001-hebergement-hugging-face-spaces.md`](docs/adr/001-hebergement-hugging-face-spaces.md)).
+
+| Service        | Public URL                                   |
+|----------------|----------------------------------------------|
+| App (Streamlit)| https://ineslgr-glowup-app.hf.space          |
+| Acne API       | https://ineslgr-glowup-acne.hf.space/docs    |
+| Skin type API  | https://ineslgr-glowup-oily.hf.space/docs    |
+| Product API    | https://ineslgr-glowup-product.hf.space/docs |
+
+## Continuous deployment
+
+Every push to `main` runs `.github/workflows/cd.yml`:
+
+1. **test**: `uv sync` then `pytest`;
+2. **deploy** (only if tests pass): `deploy/deploy_spaces.py` uploads each service folder
+   (git-tracked files only) to its Space, which rebuilds its Docker image.
+   A service whose folder did not change is not rebuilt.
+
+The workflow can also be started manually from the GitHub **Actions** tab.
+
+Required secrets:
+
+| Secret         | Where                                   | Used by                      |
+|----------------|-----------------------------------------|------------------------------|
+| `HF_TOKEN`     | GitHub repository secrets, local `.env` | deployment script            |
+| `GROQ_API_KEY` | `glowup-product` Space secrets          | product recommendation (LLM) |
+
+Manual deployment from a local clone:
+
+```bash
+uv run --env-file .env python deploy/deploy_spaces.py
+```
+
+## Model weights and rollback
+
+Model weights are not stored in git. They live in the Hugging Face model repository
+[`InesLgr/glowup-models`](https://huggingface.co/InesLgr/glowup-models) and are downloaded by the
+acne and skin type APIs at startup. Each published version of the weights is tagged (`v1`, …).
+
+- Locally, the APIs use the weights in `acne/models/` or `oily/models/` when present.
+- Setting `MODEL_REVISION` (a tag or commit) forces the download of that version from the Hub.
+
+To roll back a model in production, set the `MODEL_REVISION` variable in the Space settings
+to the previous tag (for example `v1`) and restart the Space. No rebuild is needed.
+
+To publish a new version of the weights, upload it under the same path in the repository
+(the APIs load a fixed file name, the tag selects the version):
+
+```bash
+uv run --env-file .env hf upload InesLgr/glowup-models <local .pt> oily/mobilenetv2_generated_dataset_oily_dry_normal_v1.pt
+uv run --env-file .env hf repos tag create InesLgr/glowup-models v2
+```
