@@ -6,7 +6,7 @@ from typing import Dict
 
 import torch
 import uvicorn
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, HTTPException, UploadFile
 from huggingface_hub import hf_hub_download
 from PIL import Image
 
@@ -14,6 +14,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from predict import load_model, predict_image  # noqa: E402
+from prediction_log import send_prediction_log
 
 app = FastAPI(title="Oily Prediction API")
 
@@ -40,15 +41,18 @@ def health() -> Dict[str, str]:
 
 
 @app.post("/predict")
-async def predict(file: UploadFile = File(...)):
+async def predict(background_tasks: BackgroundTasks, file: UploadFile = File(...)):
     try:
         contents = await file.read()
         pil_image = Image.open(BytesIO(contents)).convert("RGB")
         result = predict_image(model, pil_image, device=DEVICE, use_face_detection=True)
+        # Envoyé après la réponse : l'utilisateur n'attend jamais le logger.
+        background_tasks.add_task(send_prediction_log, result, pil_image)
         return {
             "model": "oily",
             "prediction": result["class"],
             "confidence": result["confidence"],
+            "face_detected": result["face_detected"],
         }
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Inference error: {e}")

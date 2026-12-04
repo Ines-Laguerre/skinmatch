@@ -67,6 +67,13 @@ def load_model(model_path: str, device: Optional[str] = None) -> tuple[torch.nn.
 
 
 def preprocess_image(image_input: Union[str, Path, Image.Image], use_face_detection: bool = True) -> Image.Image:
+    return preprocess_with_face_flag(image_input, use_face_detection)[0]
+
+
+def preprocess_with_face_flag(
+    image_input: str | Path | Image.Image, use_face_detection: bool = True
+) -> tuple[Image.Image, bool]:
+    """Comme `preprocess_image`, et indique si un visage a été détecté (monitoring)."""
     # Conversion en format OpenCV (RGB)
     if isinstance(image_input, (str, Path)):
         image_bgr = cv2.imread(str(image_input))
@@ -78,6 +85,7 @@ def preprocess_image(image_input: Union[str, Path, Image.Image], use_face_detect
         raise ValueError("Impossible de charger l'image.")
 
     h, w = image_bgr.shape[:2]
+    face_detected = False
 
     # 2. Détection de visage (Fallback si le modèle .tflite manque)
     if use_face_detection and BLAZEFACE_MODEL.exists():
@@ -99,12 +107,13 @@ def preprocess_image(image_input: Union[str, Path, Image.Image], use_face_detect
                     crop = image_bgr[y:min(h, bbox.origin_y + bbox.height), x:min(w, bbox.origin_x + bbox.width)]
                     if crop.size > 0:
                         image_bgr = crop
+                        face_detected = True
         except Exception as e:
             print(f"Face detection failed: {e}. Using original image.")
 
     # Resize PIL bicubique, comme à l'entraînement (cv2 et PIL n'interpolent pas à l'identique).
     image_rgb = Image.fromarray(cv2.cvtColor(image_bgr, cv2.COLOR_BGR2RGB))
-    return image_rgb.resize((224, 224), resample=Image.BICUBIC)
+    return image_rgb.resize((224, 224), resample=Image.BICUBIC), face_detected
 
 
 def predict_image(
@@ -118,7 +127,7 @@ def predict_image(
     resolved_classes: list[str] = class_names if class_names is not None else CLASS_NAMES
 
     # 1. Prétraitement
-    pil_image = preprocess_image(image_input, use_face_detection)
+    pil_image, face_detected = preprocess_with_face_flag(image_input, use_face_detection)
 
     # 2. Transforms (Normalisation ImageNet)
     transform = get_inference_transforms()
@@ -142,6 +151,7 @@ def predict_image(
         "class": resolved_classes[predicted_idx],
         "confidence": round(confidence, 4),
         "scores": scores,
+        "face_detected": face_detected,
     }
 
 # --- Bloc main inchangé mais sécurisé ---

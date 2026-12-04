@@ -15,6 +15,8 @@ COPY --chown=user models/blaze_face_short_range.tflite ./models/blaze_face_short
 COPY --chown=user transforms.py .
 COPY --chown=user mobilenetv2.py .
 COPY --chown=user predict.py .
+COPY --chown=user image_stats.py .
+COPY --chown=user prediction_log.py .
 COPY --chown=user app.py .
 COPY --chown=user models ./models
 

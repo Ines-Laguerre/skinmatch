@@ -13,16 +13,21 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OWNER = "InesLgr"
 # Dossier du service -> (nom du Space, port exposé par son Dockerfile).
 SERVICES = {
+    "logger": ("glowup-logger", 8000),
     "acne": ("glowup-acne", 8000),
     "oily": ("glowup-oily", 8000),
     "product": ("glowup-product", 8000),
     "streamlit": ("glowup-app", 8501),
 }
-# Variables du Space Streamlit : service appelé -> route.
-API_ROUTES = {
-    "ACNE": ("acne", "/predict"),
-    "OILY": ("oily", "/predict"),
-    "PRODUCT": ("product", "/recommend"),
+# Variables d'environnement de chaque Space : nom -> (service appelé, route).
+SPACE_VARIABLES = {
+    "streamlit": {
+        "ACNE_API_URL": ("acne", "/predict"),
+        "OILY_API_URL": ("oily", "/predict"),
+        "PRODUCT_API_URL": ("product", "/recommend"),
+        "LOGGER_URL": ("logger", ""),
+    },
+    "oily": {"LOGGER_URL": ("logger", "")},
 }
 
 
@@ -82,11 +87,8 @@ def deploy(api: HfApi, owner: str, service: str, commit: str) -> None:
     api.create_commit(
         repo_id, operations, commit_message=f"Deploy {commit}", repo_type="space"
     )
-    if service == "streamlit":
-        for name, (target, route) in API_ROUTES.items():
-            api.add_space_variable(
-                repo_id, f"{name}_API_URL", space_url(owner, target) + route
-            )
+    for name, (target, route) in SPACE_VARIABLES.get(service, {}).items():
+        api.add_space_variable(repo_id, name, space_url(owner, target) + route)
     logger.info("%s déployé : %s", repo_id, space_url(owner, service))
 
 
