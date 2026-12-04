@@ -5,11 +5,18 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir --timeout=200 --retries=5 -r requirements.txt
 
-COPY app.py .
-COPY ingest.py .
-COPY retriever.py .
-COPY french_brands.py .
-COPY data ./data
+# Utilisateur non root (uid 1000, imposé par les Spaces Hugging Face) : il écrit dans /app et son HOME.
+RUN useradd -m -u 1000 user && chown user /app
+USER user
+ENV HOME=/home/user
+# Créé ici pour qu'un volume vide monté dessus appartienne à l'utilisateur, et non à root.
+RUN mkdir -p /app/chroma_db
+
+COPY --chown=user app.py .
+COPY --chown=user ingest.py .
+COPY --chown=user retriever.py .
+COPY --chown=user french_brands.py .
+COPY --chown=user data ./data
 
 EXPOSE 8000
 

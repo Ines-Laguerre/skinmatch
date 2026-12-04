@@ -3,6 +3,7 @@ from io import BytesIO
 
 import requests
 import streamlit as st
+from feedback import render_feedback
 from PIL import Image
 
 st.set_page_config(page_title="GlowUp AI", layout="centered")
@@ -376,6 +377,10 @@ st.divider()
 
 # --- Résultats ---
 
+# L'analyse est gardée en session : Streamlit réexécute le script à chaque clic (feedback compris).
+if uploaded_file is None or st.session_state.get("analysis_file_id") != uploaded_file.file_id:
+    st.session_state.pop("analysis", None)
+
 if uploaded_file is not None:
     image_bytes = uploaded_file.read()
     image = Image.open(BytesIO(image_bytes))
@@ -431,83 +436,100 @@ if uploaded_file is not None:
                 product_response.raise_for_status()
                 recommendation = product_response.json()
 
-            st.markdown("<p class='headings' style='margin-top: 10%'>03 — RESULTATS DE L'ANALYSE</p>", unsafe_allow_html=True)
-
-            col_skin, col_acne = st.columns(2)
-            with col_skin:
-                st.metric("Votre type de peau :", oily_result["prediction"].capitalize())
-            with col_acne:
-                st.metric("Est-elle acnéïque ?", "Oui" if acne_result["prediction"] == "acne" else "Non")
-
-            st.divider()
-
-            st.markdown('<p style="font-size: 1rem ; padding: 0; margin-bottom: 0">Nous vous recommandons ce produit :</p>', unsafe_allow_html=True)
-
-            if "error" in recommendation:
-                st.warning(recommendation["error"])
-            else:
-                st.markdown(f"### {recommendation['product_name']}")
-
-                meta_parts = []
-                if recommendation.get("brand"):
-                    meta_parts.append(recommendation["brand"])
-                if recommendation.get("price_display"):
-                    meta_parts.append(recommendation["price_display"])
-                if meta_parts:
-                    st.caption(" · ".join(meta_parts))
-
-                badges = []
-                if recommendation.get("is_french"):
-                    badges.append("Marque française")
-                if recommendation.get("is_vegan"):
-                    badges.append("Vegan")
-                if recommendation.get("is_clean"):
-                    badges.append("Clean")
-                if badges:
-                    st.write(" · ".join(badges))
-
-                st.info(recommendation["explanation"])
-
-                # # --- Routine structurée ---
-                # st.subheader("Routine recommandée 🧴")
-
-                # routine = recommendation.get("routine")
-
-                # if routine:
-                #     st.markdown("### 🌞 Matin")
-                #     for step in routine.get("matin", []):
-                #         if step.get("product_name"):
-                #             label = f"**{step['etape']}** : {step['product_name']}"
-                #             if step.get("brand"):
-                #                 label += f" ({step['brand']})"
-                #             if step.get("is_main"):
-                #                 label += " ⭐"
-                #             st.markdown(f"- {label}")
-                #         else:
-                #             st.markdown(f"- **{step['etape']}** : ❌ Aucun produit")
-
-                #     st.markdown("### 🌙 Soir")
-                #     for step in routine.get("soir", []):
-                #         if step.get("product_name"):
-                #             label = f"**{step['etape']}** : {step['product_name']}"
-                #             if step.get("brand"):
-                #                 label += f" ({step['brand']})"
-                #             if step.get("is_main"):
-                #                 label += " ⭐"
-                #             st.markdown(f"- {label}")
-                #         else:
-                #             st.markdown(f"- **{step['etape']}** : ❌ Aucun produit")
-                # else:
-                #     st.warning("Aucune routine disponible")
-
-                # --- Routine validée par IA ---
-                if recommendation.get("routine_validated"):
-                    # st.markdown va lire les "### 🌞 Matin" de l'IA et les transformer en vrais titres !
-                    st.markdown(recommendation["routine_validated"])
-                else:
-                    st.warning("Aucune routine disponible")
+            st.session_state["analysis"] = {
+                "oily": oily_result,
+                "acne": acne_result,
+                "recommendation": recommendation,
+                "image": (uploaded_file.name, image_bytes, uploaded_file.type),
+            }
+            st.session_state["analysis_file_id"] = uploaded_file.file_id
 
         except requests.exceptions.RequestException as e:
             st.error(f"Erreur de communication avec l'API : {e}")
         except Exception as e:
             st.error(f"Erreur inattendue : {e}")
+
+    analysis = st.session_state.get("analysis")
+    if analysis:
+        oily_result = analysis["oily"]
+        acne_result = analysis["acne"]
+        recommendation = analysis["recommendation"]
+
+        st.markdown("<p class='headings' style='margin-top: 10%'>03 — RESULTATS DE L'ANALYSE</p>", unsafe_allow_html=True)
+
+        col_skin, col_acne = st.columns(2)
+        with col_skin:
+            st.metric("Votre type de peau :", oily_result["prediction"].capitalize())
+        with col_acne:
+            st.metric("Est-elle acnéïque ?", "Oui" if acne_result["prediction"] == "acne" else "Non")
+
+        st.divider()
+
+        st.markdown('<p style="font-size: 1rem ; padding: 0; margin-bottom: 0">Nous vous recommandons ce produit :</p>', unsafe_allow_html=True)
+
+        if "error" in recommendation:
+            st.warning(recommendation["error"])
+        else:
+            st.markdown(f"### {recommendation['product_name']}")
+
+            meta_parts = []
+            if recommendation.get("brand"):
+                meta_parts.append(recommendation["brand"])
+            if recommendation.get("price_display"):
+                meta_parts.append(recommendation["price_display"])
+            if meta_parts:
+                st.caption(" · ".join(meta_parts))
+
+            badges = []
+            if recommendation.get("is_french"):
+                badges.append("Marque française")
+            if recommendation.get("is_vegan"):
+                badges.append("Vegan")
+            if recommendation.get("is_clean"):
+                badges.append("Clean")
+            if badges:
+                st.write(" · ".join(badges))
+
+            st.info(recommendation["explanation"])
+
+            # # --- Routine structurée ---
+            # st.subheader("Routine recommandée 🧴")
+
+            # routine = recommendation.get("routine")
+
+            # if routine:
+            #     st.markdown("### 🌞 Matin")
+            #     for step in routine.get("matin", []):
+            #         if step.get("product_name"):
+            #             label = f"**{step['etape']}** : {step['product_name']}"
+            #             if step.get("brand"):
+            #                 label += f" ({step['brand']})"
+            #             if step.get("is_main"):
+            #                 label += " ⭐"
+            #             st.markdown(f"- {label}")
+            #         else:
+            #             st.markdown(f"- **{step['etape']}** : ❌ Aucun produit")
+
+            #     st.markdown("### 🌙 Soir")
+            #     for step in routine.get("soir", []):
+            #         if step.get("product_name"):
+            #             label = f"**{step['etape']}** : {step['product_name']}"
+            #             if step.get("brand"):
+            #                 label += f" ({step['brand']})"
+            #             if step.get("is_main"):
+            #                 label += " ⭐"
+            #             st.markdown(f"- {label}")
+            #         else:
+            #             st.markdown(f"- **{step['etape']}** : ❌ Aucun produit")
+            # else:
+            #     st.warning("Aucune routine disponible")
+
+            # --- Routine validée par IA ---
+            if recommendation.get("routine_validated"):
+                # st.markdown va lire les "### 🌞 Matin" de l'IA et les transformer en vrais titres !
+                st.markdown(recommendation["routine_validated"])
+            else:
+                st.warning("Aucune routine disponible")
+
+        st.divider()
+        render_feedback(analysis)

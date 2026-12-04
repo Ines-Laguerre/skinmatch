@@ -8,6 +8,9 @@ from sentence_transformers import SentenceTransformer
 
 CHROMA_DIR = Path(__file__).parent / "chroma_db"
 COLLECTION_NAME = "skincare_products"
+LLM_MODEL = "openai/gpt-oss-120b"
+# Modèle à raisonnement : ses tokens de réflexion comptent dans max_tokens.
+LLM_REASONING_EFFORT = "low"
 
 _model: Optional[SentenceTransformer] = None
 _collection = None
@@ -118,7 +121,7 @@ def _generate_explanation(product_doc: str, skin_type: str, acne: bool, preferen
 
     client = _get_groq_client()
     response = client.chat.completions.create(
-        model="llama-3.3-70b-versatile",
+        model=LLM_MODEL,
         messages=[
             {
                 "role": "system",
@@ -134,6 +137,7 @@ def _generate_explanation(product_doc: str, skin_type: str, acne: bool, preferen
             },
         ],
         max_tokens=350,
+        reasoning_effort=LLM_REASONING_EFFORT,
     )
     return response.choices[0].message.content
 
@@ -155,7 +159,7 @@ def routine_with_llm(routine: dict, skin_type: str, acne: bool) -> str:
         profile += ", tendance acnéique"
 
     response = client.chat.completions.create(
-        model="llama-3.3-70b-versatile",
+        model=LLM_MODEL,
         messages=[
             {
                 "role": "system",
@@ -182,6 +186,7 @@ def routine_with_llm(routine: dict, skin_type: str, acne: bool) -> str:
             },
         ],
         max_tokens=550,
+        reasoning_effort=LLM_REASONING_EFFORT,
     )
 
     return response.choices[0].message.content

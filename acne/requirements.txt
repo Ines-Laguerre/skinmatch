@@ -1,6 +1,7 @@
 fastapi
 uvicorn[standard]
 python-multipart
+huggingface_hub==1.10.0
 pandas
 pillow
 opencv-python-headless

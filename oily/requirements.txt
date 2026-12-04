@@ -1,10 +1,11 @@
 fastapi
 uvicorn[standard]
 python-multipart
+huggingface_hub==1.10.0
 pandas
 pillow
 opencv-python-headless
-mediapipe
+mediapipe==1.2.3
 --extra-index-url https://download.pytorch.org/whl/cpu
 torch
 torchvision

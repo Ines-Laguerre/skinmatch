@@ -61,6 +61,55 @@ oily / dry / normal skin-type dataset.
 
 ---
 
+## Training a model
+
+The skin-type model (oily / dry / normal) can be trained from the command line.
+The script applies the same face detection and cropping as the API, so the model is
+trained on exactly what it will see in production.
+
+```bash
+# Train with default hyperparameters (~1-2 min on Apple Silicon, longer on CPU)
+uv run --env-file .env python oily/train.py
+
+# Hyperparameter tuning: tests 4 combinations (learning rate x unfrozen backbone blocks)
+# and keeps the best validation F1
+uv run --env-file .env python oily/train.py --tune
+
+# Retraining: add labeled images (<folder>/<dry|normal|oily>/) to the train set only
+uv run --env-file .env python oily/train.py --extra-data-dir path/to/new_images
+
+# Check the train / val / test split without training
+uv run python oily/train.py --dry-run
+```
+
+- **Split:** stratified 70 / 15 / 15 with a fixed seed (`--seed`, default 42); two runs give the same result.
+- **Test set:** evaluated once, on the selected model only. Retraining images never enter val or test.
+- **Output:** a checkpoint in `oily/models/mobilenetv2_oily_train_script.pt`, distinct from the model served by the API.
+
+### Experiment tracking (MLflow)
+
+Each run logs its parameters, metrics (accuracy, precision, recall, F1 per class), confusion
+matrix and model in a local MLflow store (`mlflow.db`, `mlruns/`, not versioned).
+The model is registered as `oily-skin-type` with the alias `challenger`.
+Promoting it to `champion` is a manual decision.
+
+```bash
+uv run mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5001
+```
+
+Then open http://localhost:5001. Port 5001 avoids the macOS AirPlay receiver on port 5000.
+
+### Tests
+
+```bash
+uv run pytest -q
+```
+
+Unit tests cover the data split, metrics, image statistics and the feedback form.
+They need no network, GPU, dataset or model weights.
+
+---
+
 ## Results
 
 All models are **MobileNetV2** (transfer learning). Metrics below come from the training
