@@ -5,6 +5,7 @@ import random
 from collections import Counter
 from pathlib import Path
 
+import torch
 from mobilenetv2 import CLASS_NAMES
 from PIL import Image, ImageFilter
 from predict import preprocess_image
@@ -88,19 +89,21 @@ def train_transforms() -> T.Compose:
 
 class SkinDataset(Dataset):
     def __init__(
-        self, images: list[Image.Image], labels: list[int], augment: bool
+        self, images: list[Image.Image], labels: list[int], augment: bool, seed: int
     ) -> None:
         self.images = images
         self.labels = labels
         self.augment = augment
         self.transform = train_transforms() if augment else get_inference_transforms()
+        # Générateur dédié : les bibliothèques (MLflow…) qui tirent dans `random` ne le décalent pas.
+        self.rng = random.Random(seed)
 
     def __len__(self) -> int:
         return len(self.images)
 
     def __getitem__(self, idx: int):
         image, label = self.images[idx], self.labels[idx]
-        if self.augment and label in BLURRED_LABELS and random.random() > 0.5:
+        if self.augment and label in BLURRED_LABELS and self.rng.random() > 0.5:
             image = image.filter(ImageFilter.GaussianBlur(radius=1))
         return self.transform(image), label
 
@@ -113,11 +116,17 @@ def describe_splits(splits: dict[str, Split]) -> None:
         )
 
 
-def make_loaders(splits: dict[str, Split], batch_size: int) -> dict[str, DataLoader]:
+def make_loaders(
+    splits: dict[str, Split], batch_size: int, seed: int
+) -> dict[str, DataLoader]:
     loaders = {}
     for name, (paths, labels) in splits.items():
-        dataset = SkinDataset(preprocess_all(paths), labels, augment=name == "train")
+        train = name == "train"
+        dataset = SkinDataset(preprocess_all(paths), labels, augment=train, seed=seed)
         loaders[name] = DataLoader(
-            dataset, batch_size=batch_size, shuffle=name == "train"
+            dataset,
+            batch_size=batch_size,
+            shuffle=train,
+            generator=torch.Generator().manual_seed(seed),
         )
     return loaders

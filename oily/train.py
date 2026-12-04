@@ -3,10 +3,10 @@
 import argparse
 import copy
 import logging
-import random
 import time
 from pathlib import Path
 
+import mlflow
 import torch
 from dataset import (
     DEFAULT_DATA_DIR,
@@ -21,6 +21,7 @@ from sklearn.metrics import accuracy_score, f1_score, precision_recall_fscore_su
 from torch import nn
 from torch.utils.data import DataLoader
 from torchvision import models
+from tracking import log_evaluation, log_model, setup_mlflow
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +32,7 @@ DEFAULT_OUTPUT = (
 
 
 def set_seed(seed: int) -> None:
-    random.seed(seed)
+    """Graine torch : initialisation de la tête et augmentations torchvision."""
     torch.manual_seed(seed)
 
 
@@ -119,6 +120,7 @@ def fit(
         logger.info(
             "Epoch %2d/%d | train loss %.4f | val F1 %.4f", epoch, epochs, loss, val_f1
         )
+        mlflow.log_metrics({"train_loss": loss, "val_f1": val_f1}, step=epoch)
         if val_f1 > best_f1:
             best_f1, best_state = val_f1, copy.deepcopy(model.state_dict())
     model.load_state_dict(best_state)
@@ -151,8 +153,9 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
+    # force=True : MLflow configure déjà le logging à l'import.
     logging.basicConfig(
-        level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", force=True
     )
     args = parse_args()
     set_seed(args.seed)
@@ -163,29 +166,49 @@ def main() -> None:
     if args.dry_run:
         return
 
-    device = resolve_device()
-    start = time.perf_counter()
-    loaders = make_loaders(splits, args.batch_size)
-    model = build_pretrained_model().to(device)
-    best_val_f1 = fit(model, loaders, args.epochs, args.lr, device)
-    test_metrics = compute_metrics(*predict_loader(model, loaders["test"], device))
-    logger.info(
-        "Durée %.0f s sur %s | val F1 %.4f | test %s",
-        time.perf_counter() - start,
-        device,
-        best_val_f1,
-        {k: round(v, 3) for k, v in test_metrics.items()},
-    )
-    save_checkpoint(
-        model,
-        args.output,
-        {
-            "architecture": "MobileNetV2",
-            "num_classes": len(CLASS_NAMES),
-            "class_names": CLASS_NAMES,
-        },
-    )
-    logger.info("Modèle sauvegardé : %s", args.output)
+    setup_mlflow()
+    with mlflow.start_run():
+        mlflow.log_params(
+            {
+                "epochs": args.epochs,
+                "lr": args.lr,
+                "batch_size": args.batch_size,
+                "seed": args.seed,
+                "data_dir": args.data_dir.name,
+                "extra_data_dir": args.extra_data_dir.name
+                if args.extra_data_dir
+                else "none",
+                **{f"{name}_size": len(paths) for name, (paths, _) in splits.items()},
+            }
+        )
+        device = resolve_device()
+        start = time.perf_counter()
+        loaders = make_loaders(splits, args.batch_size, args.seed)
+        model = build_pretrained_model().to(device)
+        best_val_f1 = fit(model, loaders, args.epochs, args.lr, device)
+        y_true, y_pred = predict_loader(model, loaders["test"], device)
+        test_metrics = compute_metrics(y_true, y_pred)
+        logger.info(
+            "Durée %.0f s sur %s | val F1 %.4f | test %s",
+            time.perf_counter() - start,
+            device,
+            best_val_f1,
+            {k: round(v, 3) for k, v in test_metrics.items()},
+        )
+        log_evaluation(best_val_f1, test_metrics, y_true, y_pred)
+        save_checkpoint(
+            model,
+            args.output,
+            {
+                "architecture": "MobileNetV2",
+                "num_classes": len(CLASS_NAMES),
+                "class_names": CLASS_NAMES,
+            },
+        )
+        version = log_model(model, args.output)
+        logger.info(
+            "Modèle sauvegardé : %s | registry version %s", args.output, version
+        )
 
 
 if __name__ == "__main__":
