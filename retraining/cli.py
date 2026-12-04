@@ -89,7 +89,7 @@ def publish(args: argparse.Namespace) -> int:
     )
     logger.info(
         "Challenger publié sur le Hub en %s. Mise en production : "
-        "uv run --env-file .env python scripts/promote_model.py --tag %s",
+        "uv run --env-file .env python -m retraining.promote --tag %s",
         tag,
         tag,
     )
