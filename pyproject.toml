@@ -35,4 +35,4 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["oily", "streamlit"]
+pythonpath = ["oily", "streamlit", "logger"]

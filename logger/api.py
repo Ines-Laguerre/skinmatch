@@ -1,0 +1,125 @@
+"""API Logger : reçoit prédictions et feedbacks des autres services et les écrit dans S3."""
+
+import logging
+from datetime import UTC, datetime
+from functools import lru_cache
+from pathlib import Path
+from typing import Annotated, Literal
+from uuid import UUID, uuid4
+
+from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
+from pydantic import BaseModel, Field, ValidationError
+from storage import S3Storage
+
+logger = logging.getLogger(__name__)
+
+app = FastAPI(
+    title="GlowUp AI Logger",
+    description="Journalise prédictions et feedbacks dans S3 (seul service détenteur des accès AWS).",
+)
+
+IMAGE_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png"}
+SkinType = Literal["dry", "normal", "oily"]
+
+
+class PredictionLog(BaseModel):
+    model: str = Field(examples=["oily"])
+    prediction: str = Field(examples=["oily"])
+    confidence: float = Field(ge=0, le=1, examples=[0.91])
+    face_detected: bool | None = None
+    image_stats: dict[str, float] | None = None
+
+
+class FeedbackPayload(BaseModel):
+    skin_type_predicted: str
+    skin_type_confidence: float | None = None
+    skin_type_correct: bool
+    skin_type_label: SkinType
+    acne_predicted: str
+    acne_correct: bool | None = None
+    product_name: str | None = None
+    product_useful: bool | None = None
+    image_consent: bool
+
+
+class Saved(BaseModel):
+    id: UUID
+
+
+@lru_cache
+def get_storage() -> S3Storage:
+    return S3Storage.from_env()
+
+
+Storage = Annotated[S3Storage, Depends(get_storage)]
+
+
+def now() -> datetime:
+    return datetime.now(UTC)
+
+
+@app.get("/health")
+def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.post("/prediction", response_model=Saved, summary="Journaliser une prédiction")
+def log_prediction(prediction: PredictionLog, storage: Storage) -> Saved:
+    log_id, timestamp = uuid4(), now()
+    key = f"predictions/{timestamp:%Y-%m-%d}/{log_id}.json"
+    storage.put_json(
+        key, {**prediction.model_dump(), "timestamp": timestamp.isoformat()}
+    )
+    return Saved(id=log_id)
+
+
+@app.post(
+    "/feedback",
+    response_model=Saved,
+    summary="Journaliser un feedback, avec photo seulement si consentement",
+)
+async def log_feedback(
+    payload: Annotated[str, Form(description="Feedback au format JSON.")],
+    storage: Storage,
+    image: Annotated[UploadFile | None, File()] = None,
+) -> Saved:
+    try:
+        feedback = FeedbackPayload.model_validate_json(payload)
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=400, detail=exc.errors(include_url=False)
+        ) from exc
+    log_id = uuid4()
+    record = {
+        **feedback.model_dump(),
+        "timestamp": now().isoformat(),
+        "image_key": None,
+    }
+    if image is not None:
+        if not feedback.image_consent:
+            raise HTTPException(
+                status_code=400, detail="Photo refusée : pas de consentement."
+            )
+        suffix = Path(image.filename or "").suffix.lower()
+        if suffix not in IMAGE_TYPES:
+            raise HTTPException(status_code=400, detail="Format d'image non accepté.")
+        # Rangée par label : directement utilisable par train.py --extra-data-dir.
+        record["image_key"] = f"images/{feedback.skin_type_label}/{log_id}{suffix}"
+        storage.put_bytes(record["image_key"], await image.read(), IMAGE_TYPES[suffix])
+    storage.put_json(f"feedback/{log_id}.json", record)
+    return Saved(id=log_id)
+
+
+@app.delete(
+    "/feedback/{feedback_id}", summary="Supprimer un feedback et sa photo (RGPD)"
+)
+def delete_feedback(feedback_id: UUID, storage: Storage) -> dict[str, str]:
+    key = f"feedback/{feedback_id}.json"
+    record = storage.get_json(key)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Feedback introuvable.")
+    if record.get("image_key"):
+        storage.delete(record["image_key"])
+    storage.delete(key)
+    logger.info("Feedback %s supprimé", feedback_id)
+    return {"deleted": str(feedback_id)}
