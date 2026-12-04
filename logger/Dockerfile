@@ -11,6 +11,7 @@ USER user
 ENV HOME=/home/user
 
 COPY --chown=user storage.py .
+COPY --chown=user monitoring.py reference.csv ./
 COPY --chown=user api.py .
 
 EXPOSE 8000
