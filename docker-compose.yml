@@ -11,10 +11,12 @@ services:
       ACNE_API_URL: http://acne:8000/predict
       OILY_API_URL: http://oily:8000/predict
       PRODUCT_API_URL: http://product:8000/recommend
+      LOGGER_URL: http://logger:8000
     depends_on:
       - acne
       - oily
       - product
+      - logger
 
   acne:
     build: ./acne
@@ -29,6 +31,8 @@ services:
     container_name: oily_api
     ports:
       - "8002:8000"
+    environment:
+      LOGGER_URL: http://logger:8000
 
   product:
     build: ./product
@@ -42,10 +46,24 @@ services:
     container_name: product_api
     ports:
       - "8003:8000"
-    env_file:
-      - .env
+    # Seule la clé Groq : product n'a pas à recevoir les accès AWS ni le jeton Hugging Face.
+    environment:
+      GROQ_API_KEY: ${GROQ_API_KEY}
     volumes:
       - chroma_db:/app/chroma_db
+
+  logger:
+    build: ./logger
+    init: true
+    container_name: logger_api
+    ports:
+      - "8004:8000"
+    # Seul service détenteur des accès AWS.
+    environment:
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+      AWS_REGION: ${AWS_REGION}
+      S3_BUCKET: ${S3_BUCKET}
 
 volumes:
   chroma_db:

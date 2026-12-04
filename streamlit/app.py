@@ -3,7 +3,7 @@ from io import BytesIO
 
 import requests
 import streamlit as st
-from feedback import render_feedback
+from feedback import render_deletion, render_feedback
 from PIL import Image
 
 st.set_page_config(page_title="GlowUp AI", layout="centered")
@@ -533,3 +533,5 @@ if uploaded_file is not None:
 
         st.divider()
         render_feedback(analysis)
+
+render_deletion()

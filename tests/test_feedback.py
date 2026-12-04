@@ -1,6 +1,6 @@
 import feedback
 import requests
-from feedback import build_feedback, send_feedback
+from feedback import build_feedback, delete_feedback, send_feedback
 
 ANALYSIS = {
     "oily": {"prediction": "oily", "confidence": 0.9},
@@ -20,15 +20,30 @@ def test_wrong_prediction_records_corrected_label():
     assert payload["skin_type_label"] == "dry"
 
 
-def test_send_feedback_anonymizes_filename(monkeypatch):
+class FakeResponse:
+    def __init__(self, status_code=200, body=None):
+        self.status_code = status_code
+        self.body = body or {}
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise requests.HTTPError(str(self.status_code))
+
+    def json(self):
+        return self.body
+
+
+def test_send_feedback_returns_reference_and_anonymizes_filename(monkeypatch):
     sent = {}
 
     def fake_post(url, data, files, timeout):
-        sent["files"] = files
-        return type("Response", (), {"raise_for_status": lambda self: None})()
+        sent["url"], sent["files"] = url, files
+        return FakeResponse(body={"id": "abc"})
 
     monkeypatch.setattr(feedback.requests, "post", fake_post)
-    assert send_feedback({}, ("prenom_nom_selfie.JPG", b"x", "image/jpeg"))
+    image = ("prenom_nom_selfie.JPG", b"x", "image/jpeg")
+    assert send_feedback({}, image) == "abc"
+    assert sent["url"].endswith("/feedback")
     assert sent["files"]["image"][0] == "image.jpg"
 
 
@@ -37,4 +52,16 @@ def test_send_feedback_never_raises_when_logger_is_down(monkeypatch):
         raise requests.ConnectionError
 
     monkeypatch.setattr(feedback.requests, "post", failing_post)
-    assert send_feedback({}, None) is False
+    assert send_feedback({}, None) is None
+
+
+def test_delete_feedback_reports_success_and_unknown_reference(monkeypatch):
+    status = {"code": 200}
+    monkeypatch.setattr(
+        feedback.requests,
+        "delete",
+        lambda url, timeout: FakeResponse(status_code=status["code"]),
+    )
+    assert delete_feedback(" abc ") is True
+    status["code"] = 404
+    assert delete_feedback("abc") is False
