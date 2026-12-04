@@ -24,6 +24,9 @@ class FakeStorage:
     def delete(self, key: str) -> None:
         self.objects.pop(key, None)
 
+    def list_keys(self, prefix: str) -> list[str]:
+        return [key for key in self.objects if key.startswith(prefix)]
+
 
 FEEDBACK = {
     "skin_type_predicted": "oily",
@@ -113,3 +116,28 @@ def test_delete_unknown_feedback_returns_404(client):
 
 def test_delete_rejects_non_uuid_id(client):
     assert client.delete("/feedback/not-a-uuid").status_code == 422
+
+
+def test_monitoring_without_data_reports_not_enough(client):
+    result = client.get("/monitoring").json()
+    assert result["enough_data"] is False
+    assert result["n_predictions"] == 0 and result["labeled_images"] == 0
+
+
+def test_monitoring_counts_predictions_feedback_and_images(client):
+    stats = {
+        "brightness": 0.5,
+        "contrast": 0.2,
+        "sharpness": 300.0,
+        "mean_r": 0.5,
+        "mean_g": 0.4,
+        "mean_b": 0.35,
+    }
+    prediction = {"model": "oily", "prediction": "oily", "confidence": 0.9}
+    for _ in range(6):
+        client.post("/prediction", json={**prediction, "image_stats": stats})
+    post_feedback(client, files=IMAGE)
+    result = client.get("/monitoring", params={"html": False}).json()
+    assert result["n_predictions"] == 6 and result["enough_data"] is True
+    assert result["n_feedbacks"] == 1 and result["labeled_images"] == 1
+    assert result["report_html"] is None

@@ -1,13 +1,15 @@
 """API Logger : reçoit prédictions et feedbacks des autres services et les écrit dans S3."""
 
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
+import pandas as pd
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
+from monitoring import build_monitoring, load_reference
 from pydantic import BaseModel, Field, ValidationError
 from storage import S3Storage
 
@@ -123,3 +125,39 @@ def delete_feedback(feedback_id: UUID, storage: Storage) -> dict[str, str]:
     storage.delete(key)
     logger.info("Feedback %s supprimé", feedback_id)
     return {"deleted": str(feedback_id)}
+
+
+@lru_cache
+def get_reference() -> pd.DataFrame:
+    return load_reference()
+
+
+def read_since(storage: S3Storage, keys: list[str], since: datetime) -> list[dict]:
+    records = (storage.get_json(key) for key in keys)
+    return [r for r in records if r and datetime.fromisoformat(r["timestamp"]) >= since]
+
+
+@app.get("/monitoring", summary="Dérive des données, santé du modèle et alertes")
+def monitoring(
+    storage: Storage,
+    days: Annotated[int, Query(ge=1, le=90, description="Fenêtre d'analyse.")] = 7,
+    html: Annotated[bool, Query(description="Inclure le rapport Evidently.")] = True,
+) -> dict:
+    since = now() - timedelta(days=days)
+    # Les prédictions sont rangées par jour : on ne lit que les dossiers de la fenêtre.
+    prediction_keys = [
+        key
+        for offset in range(days + 1)
+        for key in storage.list_keys(
+            f"predictions/{since + timedelta(days=offset):%Y-%m-%d}/"
+        )
+    ]
+    result = build_monitoring(
+        get_reference(),
+        read_since(storage, prediction_keys, since),
+        read_since(storage, storage.list_keys("feedback/"), since),
+        len(storage.list_keys("images/")),
+    )
+    if not html:
+        result["report_html"] = None
+    return result

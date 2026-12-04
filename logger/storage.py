@@ -38,5 +38,12 @@ class S3Storage:
             raise
         return json.loads(body)
 
+    def list_keys(self, prefix: str) -> list[str]:
+        """Toutes les clés sous un préfixe (S3 renvoie au plus 1 000 clés par page)."""
+        pages = self.client.get_paginator("list_objects_v2").paginate(
+            Bucket=self.bucket, Prefix=prefix
+        )
+        return [obj["Key"] for page in pages for obj in page.get("Contents", [])]
+
     def delete(self, key: str) -> None:
         self.client.delete_object(Bucket=self.bucket, Key=key)
