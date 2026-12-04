@@ -116,13 +116,21 @@ def describe_splits(splits: dict[str, Split]) -> None:
         )
 
 
+def preprocess_splits(splits: dict[str, Split]) -> dict[str, list[Image.Image]]:
+    return {name: preprocess_all(paths) for name, (paths, _) in splits.items()}
+
+
 def make_loaders(
-    splits: dict[str, Split], batch_size: int, seed: int
+    splits: dict[str, Split],
+    images: dict[str, list[Image.Image]],
+    batch_size: int,
+    seed: int,
 ) -> dict[str, DataLoader]:
+    """Générateurs neufs à chaque appel : chaque candidat du tuning voit les mêmes tirages."""
     loaders = {}
-    for name, (paths, labels) in splits.items():
+    for name, (_, labels) in splits.items():
         train = name == "train"
-        dataset = SkinDataset(preprocess_all(paths), labels, augment=train, seed=seed)
+        dataset = SkinDataset(images[name], labels, augment=train, seed=seed)
         loaders[name] = DataLoader(
             dataset,
             batch_size=batch_size,

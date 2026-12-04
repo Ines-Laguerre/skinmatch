@@ -38,7 +38,10 @@ def log_evaluation(
 
 
 def log_model(model: nn.Module, checkpoint: Path) -> str:
-    """Logge le checkpoint au format de l'API et enregistre le modèle ; renvoie la version."""
+    """Logge le checkpoint, enregistre le modèle avec l'alias `challenger` ; renvoie la version.
+
+    La promotion en `champion` reste une décision humaine.
+    """
     mlflow.log_artifact(str(checkpoint), artifact_path="checkpoint")
     # Exigé par le format pt2 de MLflow 3 ; sert aussi à inférer la signature d'entrée.
     input_example = torch.zeros(1, 3, 224, 224).numpy()
@@ -48,4 +51,8 @@ def log_model(model: nn.Module, checkpoint: Path) -> str:
         registered_model_name=REGISTERED_MODEL_NAME,
         input_example=input_example,
     )
-    return str(info.registered_model_version)
+    version = str(info.registered_model_version)
+    mlflow.MlflowClient().set_registered_model_alias(
+        REGISTERED_MODEL_NAME, "challenger", version
+    )
+    return version

@@ -14,6 +14,7 @@ from dataset import (
     describe_splits,
     list_samples,
     make_loaders,
+    preprocess_splits,
     split_samples,
 )
 from mobilenetv2 import CLASS_NAMES, build_model
@@ -29,6 +30,8 @@ logger = logging.getLogger(__name__)
 DEFAULT_OUTPUT = (
     Path(__file__).resolve().parent / "models" / "mobilenetv2_oily_train_script.pt"
 )
+# Grille de tuning (--tune) : taux d'apprentissage x nombre de blocs du backbone dégelés.
+TUNING_GRID = [(lr, blocks) for lr in (1e-3, 3e-4) for blocks in (0, 2)]
 
 
 def set_seed(seed: int) -> None:
@@ -42,11 +45,14 @@ def resolve_device() -> torch.device:
     return torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
-def build_pretrained_model() -> nn.Module:
-    """Architecture de l'API, backbone initialisé avec les poids ImageNet et gelé."""
+def build_pretrained_model(unfreeze_blocks: int) -> nn.Module:
+    """Architecture de l'API, backbone ImageNet gelé sauf ses `unfreeze_blocks` derniers blocs."""
     model = build_model(freeze_backbone=True)
     imagenet = models.mobilenet_v2(weights=models.MobileNet_V2_Weights.DEFAULT)
     model.features.load_state_dict(imagenet.features.state_dict())
+    if unfreeze_blocks:
+        for param in model.features[-unfreeze_blocks:].parameters():
+            param.requires_grad = True
     return model
 
 
@@ -127,6 +133,25 @@ def fit(
     return best_f1
 
 
+def train_candidate(
+    splits: dict,
+    images: dict,
+    lr: float,
+    unfreeze_blocks: int,
+    args: argparse.Namespace,
+    device: torch.device,
+) -> tuple[nn.Module, float]:
+    """Entraîne un candidat dans un run MLflow imbriqué ; renvoie le modèle et son F1 de validation."""
+    with mlflow.start_run(run_name=f"lr={lr} unfreeze={unfreeze_blocks}", nested=True):
+        mlflow.log_params({"lr": lr, "unfreeze_blocks": unfreeze_blocks})
+        set_seed(args.seed)
+        loaders = make_loaders(splits, images, args.batch_size, args.seed)
+        model = build_pretrained_model(unfreeze_blocks).to(device)
+        best_val_f1 = fit(model, loaders, args.epochs, lr, device)
+        mlflow.log_metric("best_val_f1", best_val_f1)
+    return model, best_val_f1
+
+
 def save_checkpoint(model: nn.Module, path: Path, metadata: dict) -> None:
     """Même format que le notebook : chargeable par `predict.load_model`."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -146,6 +171,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--epochs", type=int, default=15)
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--batch-size", type=int, default=32)
+    parser.add_argument("--unfreeze-blocks", type=int, default=0)
+    parser.add_argument(
+        "--tune",
+        action="store_true",
+        help="Teste TUNING_GRID et garde le meilleur F1 de validation.",
+    )
     parser.add_argument(
         "--dry-run", action="store_true", help="Affiche le split sans entraîner."
     )
@@ -166,14 +197,15 @@ def main() -> None:
     if args.dry_run:
         return
 
+    grid = TUNING_GRID if args.tune else [(args.lr, args.unfreeze_blocks)]
     setup_mlflow()
     with mlflow.start_run():
         mlflow.log_params(
             {
                 "epochs": args.epochs,
-                "lr": args.lr,
                 "batch_size": args.batch_size,
                 "seed": args.seed,
+                "tuning": args.tune,
                 "data_dir": args.data_dir.name,
                 "extra_data_dir": args.extra_data_dir.name
                 if args.extra_data_dir
@@ -183,15 +215,23 @@ def main() -> None:
         )
         device = resolve_device()
         start = time.perf_counter()
-        loaders = make_loaders(splits, args.batch_size, args.seed)
-        model = build_pretrained_model().to(device)
-        best_val_f1 = fit(model, loaders, args.epochs, args.lr, device)
+        images = preprocess_splits(splits)
+        candidates = [
+            (*train_candidate(splits, images, lr, blocks, args, device), lr, blocks)
+            for lr, blocks in grid
+        ]
+        model, best_val_f1, lr, blocks = max(candidates, key=lambda c: c[1])
+        mlflow.log_params({"lr": lr, "unfreeze_blocks": blocks})
+        # Le test n'est évalué qu'une fois, sur le candidat retenu par la validation.
+        loaders = make_loaders(splits, images, args.batch_size, args.seed)
         y_true, y_pred = predict_loader(model, loaders["test"], device)
         test_metrics = compute_metrics(y_true, y_pred)
         logger.info(
-            "Durée %.0f s sur %s | val F1 %.4f | test %s",
+            "Durée %.0f s sur %s | retenu lr=%s unfreeze=%s | val F1 %.4f | test %s",
             time.perf_counter() - start,
             device,
+            lr,
+            blocks,
             best_val_f1,
             {k: round(v, 3) for k, v in test_metrics.items()},
         )
