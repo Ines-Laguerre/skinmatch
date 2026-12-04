@@ -33,6 +33,7 @@ rag/vectorstore/*
 # ── MLflow ───────────────────────────────────────────────────────────
 monitoring/mlruns/*
 !monitoring/mlruns/.gitkeep
+mlruns/
 mlflow.db
 
 # ── Variables d'environnement ────────────────────────────────────────
