@@ -175,19 +175,21 @@ docker compose version
 
 ## Container architecture
 
-The app is made of **4 services** orchestrated by `docker-compose.yml`:
+The app is made of **5 services** orchestrated by `docker-compose.yml`:
 
 ```
 skinmatch/
-├── docker-compose.yml     ← orchestrates the 4 containers
+├── docker-compose.yml     ← orchestrates the 5 containers
 ├── streamlit/
 │   └── Dockerfile         ← Streamlit interface (port 8501)
 ├── acne/
 │   └── Dockerfile         ← FastAPI acne detection (internal port 8000)
 ├── oily/
 │   └── Dockerfile         ← FastAPI skin type detection (internal port 8000)
-└── product/
-    └── Dockerfile         ← FastAPI product recommendation (internal port 8000)
+├── product/
+│   └── Dockerfile         ← FastAPI product recommendation (internal port 8000)
+└── logger/
+    └── Dockerfile         ← FastAPI logger, writes logs to S3 (internal port 8000)
 ```
 
 Each vision API (`acne`, `oily`) exposes a `POST /predict` and a `GET /health` endpoint.
@@ -199,16 +201,23 @@ The `streamlit` service calls them by container name (internal Docker network):
 | `ACNE_API_URL`    | `http://acne:8000/predict`       |
 | `OILY_API_URL`    | `http://oily:8000/predict`       |
 | `PRODUCT_API_URL` | `http://product:8000/recommend`  |
+| `LOGGER_URL`      | `http://logger:8000`             |
 
-The vision models (`.tflite` / checkpoints) are **baked into the images** at build time
-(`acne/models/`, `oily/models/`). The `product` service's Chroma vectorstore is persisted
+The `oily` service also receives `LOGGER_URL` to log each prediction.
+
+Locally, the vision models (`.tflite` / checkpoints) are **baked into the images** at build time
+(`acne/models/`, `oily/models/`); in production the checkpoints are downloaded from the
+Hugging Face Hub (see [Deployment](#deployment)). The `product` service's Chroma vectorstore is persisted
 in a **named volume** `chroma_db` (populated on first startup, ~3 min).
 
 ---
 
 ## Environment variables
 
-Only the `product` service needs an API key (Groq, used to generate the recommendations).
+Two services need credentials, and each receives only its own:
+
+- `product`: the Groq API key, used to generate the recommendations;
+- `logger`: the AWS credentials and bucket name, used to write logs to S3.
 
 Create a `.env` file at the root from the template:
 
@@ -216,10 +225,14 @@ Create a `.env` file at the root from the template:
 cp .env.example .env
 ```
 
-Then fill in the value in `.env`:
+Then fill in the values in `.env`:
 
 ```bash
 GROQ_API_KEY=your_groq_api_key_here
+AWS_ACCESS_KEY_ID=your_logger_access_key_id
+AWS_SECRET_ACCESS_KEY=your_logger_secret_access_key
+AWS_REGION=eu-north-1
+S3_BUCKET=your_bucket_name
 ```
 
 > `.env` is in `.gitignore` so it is never committed.
@@ -270,8 +283,10 @@ From the host machine, each API is exposed on a distinct port:
 | — docs / health             | http://localhost:8002/docs · `/health` | Auto-generated Swagger |
 | Product API (FastAPI)       | http://localhost:8003          | Product recommendation (RAG)    |
 | — docs / health             | http://localhost:8003/docs · `/health` | Auto-generated Swagger |
+| Logger API (FastAPI)        | http://localhost:8004          | Prediction and feedback logging |
+| — docs / health             | http://localhost:8004/docs · `/health` | Auto-generated Swagger |
 
-> Note: internally, all containers communicate on port `8000`; the `8001/8002/8003`
+> Note: internally, all containers communicate on port `8000`; the `8001/8002/8003/8004`
 > mapping only concerns host access.
 
 ---
@@ -296,6 +311,7 @@ Production runs on Hugging Face Spaces, one Docker Space per service
 | Acne API       | https://ineslgr-glowup-acne.hf.space/docs    |
 | Skin type API  | https://ineslgr-glowup-oily.hf.space/docs    |
 | Product API    | https://ineslgr-glowup-product.hf.space/docs |
+| Logger API     | https://ineslgr-glowup-logger.hf.space/docs  |
 
 ## Continuous deployment
 
@@ -314,12 +330,32 @@ Required secrets:
 |----------------|-----------------------------------------|------------------------------|
 | `HF_TOKEN`     | GitHub repository secrets, local `.env` | deployment script            |
 | `GROQ_API_KEY` | `glowup-product` Space secrets          | product recommendation (LLM) |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, `S3_BUCKET` | `glowup-logger` Space secrets | S3 logging |
 
 Manual deployment from a local clone:
 
 ```bash
 uv run --env-file .env python deploy/deploy_spaces.py
 ```
+
+## Logging and GDPR
+
+The logger service is the only one holding AWS credentials
+(decision record: [`docs/adr/002-journalisation-s3-via-logger.md`](docs/adr/002-journalisation-s3-via-logger.md)).
+It writes to a private S3 bucket in `eu-north-1` (European Union):
+
+| Prefix                                | Content                                                     |
+|---------------------------------------|-------------------------------------------------------------|
+| `predictions/<date>/<id>.json`        | skin type prediction, confidence, face detection, image statistics |
+| `feedback/<id>.json`                  | user feedback and corrected label                           |
+| `images/<dry\|normal\|oily>/<id>.<ext>` | user photo, **only with explicit consent**, stored under its label |
+
+- The photo is sent only if the user ticks the consent box, and the logger rejects any photo without consent.
+- Photos are deleted automatically after 90 days (S3 lifecycle rule).
+- After sending feedback, the user gets a reference; "Supprimer mes données" in the app
+  calls `DELETE /feedback/{id}`, which deletes the feedback and its photo.
+- Logging never blocks the user: predictions are sent in the background, and the app keeps
+  working if the logger is down.
 
 ## Model weights and rollback
 
