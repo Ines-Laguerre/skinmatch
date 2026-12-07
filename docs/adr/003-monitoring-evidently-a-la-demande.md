@@ -22,7 +22,7 @@ Il faut suivre en production la performance du modèle de type de peau **et** la
 | Indicateur | Type de suivi | Alerte si |
 |---|---|---|
 | Luminosité, contraste, netteté, couleurs moyennes, classe prédite | dérive des données et des prédictions (Evidently) | au moins 50 % des colonnes en dérive |
-| Confiance moyenne | santé du modèle | < 0,6 (référence : 0,83) |
+| Confiance moyenne | santé du modèle | < 0,6 (référence : 0,97 avec le modèle v2, voir ADR 004) |
 | Part de photos avec visage détecté | qualité des entrées | < 80 % (référence : 93 %) |
 | Bonnes réponses selon les feedbacks | performance réelle | < 70 %, à partir de 5 feedbacks |
 | Photos labellisées disponibles | déclencheur du réentraînement | ≥ 5 |
