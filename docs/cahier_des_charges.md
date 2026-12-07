@@ -97,12 +97,12 @@ Exigence : l'application doit être utilisable par des personnes en situation de
 | # | Exigence | Mise en œuvre | État |
 |---|---|---|---|
 | A1 | Contraste du texte ≥ 4,5:1 | Texte principal #3C2A21 sur fond #FFF9F4 : 13:1 ; boutons blanc sur #3C2A21 : 13,6:1 | Conforme |
-| A2 | Contraste des titres de section | Titres « 01 — VOTRE SELFIE »… en #B8A39A sur fond clair : 2,4:1 | **Non conforme** : passer à une teinte d'au moins 4,5:1 |
-| A3 | Information jamais portée par la couleur seule | Résultats affichés en texte (« Votre type de peau : Oily », « Est-elle acnéique ? Oui / Non ») ; alertes du monitoring en texte | Conforme |
+| A2 | Contraste des titres de section | Titres « 01 — VOTRE SELFIE »… en #7A6359 sur fond #FFF9F4 : 5,3:1 (2,4:1 avant correction) | Conforme |
+| A3 | Information jamais portée par la couleur seule | Résultats affichés en texte (« Votre type de peau : Grasse », « Est-elle acnéique ? Oui / Non ») ; alertes du monitoring en texte | Conforme |
 | A4 | Navigation au clavier | Composants Streamlit natifs (import de fichier, cases, listes, boutons), atteignables à la tabulation | Conforme, à confirmer par un test avec lecteur d'écran |
 | A5 | Champs et images légendés | Champ d'import libellé ; photo affichée avec la légende « Photo importée » ; case de consentement avec texte explicite | Conforme |
-| A6 | Structure lisible par un lecteur d'écran | Titres de section écrits en paragraphes stylés, pas en vrais titres HTML | **Partiel** : utiliser de vrais niveaux de titre |
-| A7 | Langage simple | Textes courts en français ; explication du produit rédigée en langage courant | Partiel : le type de peau s'affiche en anglais (« Oily »), à traduire (« Grasse ») |
+| A6 | Structure lisible par un lecteur d'écran | Titres de section en vrais titres HTML (`h2`), navigables au lecteur d'écran | Conforme |
+| A7 | Langage simple | Textes courts en français, y compris le type de peau (« Sèche », « Normale », « Grasse ») ; explication du produit en langage courant | Conforme |
 | A8 | Utilisable sur mobile et avec zoom | Mise en page centrée sur une colonne, responsive par défaut | Conforme |
 
 ### Modèle
@@ -110,8 +110,8 @@ Exigence : l'application doit être utilisable par des personnes en situation de
 | # | Exigence | Mise en œuvre | État |
 |---|---|---|---|
 | A9 | Performance équitable selon la teinte de peau (échelle de Fitzpatrick) | Le jeu de données n'est pas annoté par teinte : l'écart de performance n'est pas mesurable aujourd'hui | **Non couvert** : annoter un échantillon de test par phototype et comparer le F1 par groupe |
-| A10 | Robustesse aux photos difficiles (sombres, floues, mal cadrées), fréquentes avec une déficience visuelle ou motrice | Recadrage automatique du visage ; l'API renvoie `face_detected` ; taux de visages détectés, luminosité et netteté suivis par le monitoring, avec alerte | Partiel : surveillé côté exploitante, mais l'utilisateur n'est pas prévenu qu'aucun visage n'a été trouvé |
-| A11 | Le résultat ne doit pas être présenté comme un diagnostic médical | Aucune mention dans l'interface aujourd'hui | **Non conforme** : ajouter une phrase sous les résultats |
+| A10 | Robustesse aux photos difficiles (sombres, floues, mal cadrées), fréquentes avec une déficience visuelle ou motrice | Recadrage automatique du visage ; l'API renvoie `face_detected` ; taux de visages détectés, luminosité et netteté suivis par le monitoring, avec alerte | Partiel : l'utilisateur est prévenu quand aucun visage n'est détecté, avec un conseil pour reprendre la photo ; l'exploitante est alertée par le monitoring ; le modèle lui-même n'est pas encore entraîné sur de telles photos |
+| A11 | Le résultat ne doit pas être présenté comme un diagnostic médical | Mention sous les résultats : résultat indicatif, pas un diagnostic médical, consulter un dermatologue en cas de doute | Conforme |
 
 ## 7. Critères d'acceptation et conformité
 
@@ -130,7 +130,7 @@ Exigence : l'application doit être utilisable par des personnes en situation de
 | T11–T12 | DAG Airflow, promotion humaine, rollback par étiquette | ADR 004 | Conforme |
 | T13 | `.env` ignoré, secrets GitHub et Hugging Face | `.gitignore`, ADR 001 | Conforme |
 | T14 | README d'installation et de déploiement | `README.md` | Conforme |
-| A1–A11 | Voir section 6 | | Partiel : A2, A6, A7, A9, A10, A11 à traiter |
+| A1–A11 | Voir section 6 | | Partiel : A9 non couvert, A10 partiel |
 
 ## 8. Limites connues et évolutions
 

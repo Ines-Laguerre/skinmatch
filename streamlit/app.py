@@ -3,7 +3,7 @@ from io import BytesIO
 
 import requests
 import streamlit as st
-from feedback import render_deletion, render_feedback
+from feedback import SKIN_TYPES, render_deletion, render_feedback
 from PIL import Image
 
 st.set_page_config(page_title="GlowUp AI", layout="centered")
@@ -94,12 +94,14 @@ st.markdown("""
         color: #3C2A21 !important;
     }
 
-    [data-testid="stMarkdownContainer"] p.headings {
+    /* Vrais titres h2 pour les lecteurs d'écran ; contraste 5,3:1 sur le fond (WCAG AA). */
+    [data-testid="stMarkdownContainer"] .headings {
         font-family: 'Lora', serif !important;
-        color: #B8A39A !important;
+        color: #7A6359 !important;
         text-align: center;
         letter-spacing: 2px;
-        font-size: 1.3rem;
+        font-size: 1.3rem !important;
+        font-weight: 400 !important;
     }
 
     .subtitle {
@@ -323,11 +325,11 @@ st.markdown("""
 
 
 # Etape 1 : SELFIE
-st.markdown('<p class="headings">01 — VOTRE SELFIE</p>', unsafe_allow_html=True)
+st.markdown('<h2 class="headings">01 — VOTRE SELFIE</h2>', unsafe_allow_html=True)
 uploaded_file = st.file_uploader("Importez votre selfie", type=["jpg", "jpeg", "png"])
 
 # Etape 2 : PREFERENCES
-st.markdown('<p class="headings">02 — VOS PREFERENCES</p>', unsafe_allow_html=True)
+st.markdown('<h2 class="headings">02 — VOS PREFERENCES</h2>', unsafe_allow_html=True)
 
 # --- Formulation (clean / bio / vegan) ---
 st.markdown('<p class="ingredients">Formulation</p>', unsafe_allow_html=True)
@@ -455,13 +457,24 @@ if uploaded_file is not None:
         acne_result = analysis["acne"]
         recommendation = analysis["recommendation"]
 
-        st.markdown("<p class='headings' style='margin-top: 10%'>03 — RESULTATS DE L'ANALYSE</p>", unsafe_allow_html=True)
+        st.markdown("<h2 class='headings' style='margin-top: 10%'>03 — RESULTATS DE L'ANALYSE</h2>", unsafe_allow_html=True)
 
         col_skin, col_acne = st.columns(2)
         with col_skin:
-            st.metric("Votre type de peau :", oily_result["prediction"].capitalize())
+            st.metric("Votre type de peau :", SKIN_TYPES[oily_result["prediction"]])
         with col_acne:
-            st.metric("Est-elle acnéïque ?", "Oui" if acne_result["prediction"] == "acne" else "Non")
+            st.metric("Est-elle acnéique ?", "Oui" if acne_result["prediction"] == "acne" else "Non")
+
+        if oily_result.get("face_detected") is False:
+            st.warning(
+                "Aucun visage n'a été détecté sur la photo : le résultat est moins fiable. "
+                "Essayez une photo de face, bien éclairée et nette."
+            )
+        st.markdown(
+            "Résultat indicatif, établi par une intelligence artificielle : "
+            "ce n'est pas un diagnostic médical. En cas d'acné importante ou de doute, "
+            "consultez un dermatologue."
+        )
 
         st.divider()
 
