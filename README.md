@@ -7,7 +7,18 @@ From a face photo, the application:
 2. **detects skin type** oily / dry / normal (vision model, `oily` service)
 3. **recommends products** tailored to the diagnosis via semantic search (Chroma RAG + Groq, `product` service)
 
-Everything is exposed through a **Streamlit** interface ("GlowUp AI")
+Everything is exposed through a **Streamlit** interface ("GlowUp AI"), live at
+https://ineslgr-glowup-app.hf.space.
+
+## Documentation
+
+| Document | Content |
+|---|---|
+| [`docs/cahier_des_charges.md`](docs/cahier_des_charges.md) | Requirements (functional, technical, economic, GDPR, accessibility) and compliance |
+| [`docs/architecture.md`](docs/architecture.md) | Services and data flow |
+| [`docs/api.md`](docs/api.md) | API guide: inputs, outputs, examples |
+| [`docs/adr/`](docs/adr/) | Decision records: hosting, logging, monitoring, retraining and rollback |
+| [`docs/rgpd.md`](docs/rgpd.md), [`docs/budget.md`](docs/budget.md) | GDPR and cost details |
 
 ---
 
@@ -105,7 +116,8 @@ Then open http://localhost:5001. Port 5001 avoids the macOS AirPlay receiver on 
 uv run pytest -q
 ```
 
-Unit tests cover the data split, metrics, image statistics and the feedback form.
+Tests cover the data split, metrics, image statistics, the feedback form, the logger API
+(S3 replaced by an in-memory fake), monitoring rules and retraining steps.
 They need no network, GPU, dataset or model weights.
 
 ---
@@ -136,9 +148,17 @@ Two levers fixed it: (1) a **clean, balanced dataset generated with Gemini**, an
 | Model (test set)                     | Accuracy   | F1 (weighted) |
 |--------------------------------------|------------|---------------|
 | Baseline (raw Kaggle data)           | 0.297      | 0.222         |
-| **Final (generated data + face crop)** | **0.949** | **0.949**    |
+| Notebook model (generated data + face crop, `v1`) | 0.949 | 0.949 |
+| **Script model with tuning (`v2`, in production)** | **0.978** | **0.978** |
 
-Per-class (final model, validation): dry (F1 0.90), normal (F1 0.88), oily (F1 0.98).
+Per-class (notebook model, validation): dry (F1 0.90), normal (F1 0.88), oily (F1 0.98).
+
+Per-class (`v2`, test): dry (F1 0.99), normal (F1 0.97), oily (F1 0.98).
+
+The `v2` model is trained by `oily/train.py` (learning rate 1e-3, 2 backbone blocks unfrozen)
+and evaluated on a fixed test set it never saw. The notebook figure is optimistic: part of
+that test set was in the notebook model's training data
+(see [`docs/adr/004-reentrainement-et-rollback.md`](docs/adr/004-reentrainement-et-rollback.md)).
 
 > **Takeaway:** the gain came from **data quality and preprocessing, not from a bigger model**
 > same MobileNetV2, ×3 accuracy.
@@ -313,11 +333,12 @@ Production runs on Hugging Face Spaces, one Docker Space per service
 | Product API    | https://ineslgr-glowup-product.hf.space/docs |
 | Logger API     | https://ineslgr-glowup-logger.hf.space/docs  |
 
-## Continuous deployment
+## Continuous integration and deployment
 
-Every push to `main` runs `.github/workflows/cd.yml`:
+Every push to a branch and every pull request to `main` runs the tests
+(`.github/workflows/ci.yml`). Every push to `main` runs `.github/workflows/cd.yml`:
 
-1. **test**: `uv sync` then `pytest`;
+1. **test**: the same CI workflow (`uv sync` then `pytest`);
 2. **deploy** (only if tests pass): `deploy/deploy_spaces.py` uploads each service folder
    (git-tracked files only) to its Space, which rebuilds its Docker image.
    A service whose folder did not change is not rebuilt.
@@ -361,18 +382,63 @@ It writes to a private S3 bucket in `eu-north-1` (European Union):
 
 Model weights are not stored in git. They live in the Hugging Face model repository
 [`InesLgr/glowup-models`](https://huggingface.co/InesLgr/glowup-models) and are downloaded by the
-acne and skin type APIs at startup. Each published version of the weights is tagged (`v1`, …).
+acne and skin type APIs at startup. Each published version of the weights is tagged (`v1`, `v2`, …).
 
 - Locally, the APIs use the weights in `acne/models/` or `oily/models/` when present.
 - Setting `MODEL_REVISION` (a tag or commit) forces the download of that version from the Hub.
 
-To roll back a model in production, set the `MODEL_REVISION` variable in the Space settings
-to the previous tag (for example `v1`) and restart the Space. No rebuild is needed.
-
-To publish a new version of the weights, upload it under the same path in the repository
-(the APIs load a fixed file name, the tag selects the version):
+Publishing a version does not put it in production. Promotion is a human decision:
 
 ```bash
-uv run --env-file .env hf upload InesLgr/glowup-models <local .pt> oily/mobilenetv2_generated_dataset_oily_dry_normal_v1.pt
-uv run --env-file .env hf repos tag create InesLgr/glowup-models v2
+# Serve v3: sets MODEL_REVISION on the skin type Space (restart ~2 min)
+# and moves the MLflow alias "champion" to the matching version
+uv run --env-file .env python -m retraining.promote --tag v3
+
+# Roll back: promote the previous tag
+uv run --env-file .env python -m retraining.promote --tag v2
 ```
+
+## Monitoring
+
+`GET /monitoring` on the logger compares recent predictions with a reference set
+(`logger/reference.csv`) using Evidently, and checks alert thresholds: share of drifted
+columns, mean confidence, face detection rate, accuracy reported by users
+(decision record: [`docs/adr/003-monitoring-evidently-a-la-demande.md`](docs/adr/003-monitoring-evidently-a-la-demande.md)).
+The **Monitoring** page of the app shows the alerts, metrics and the full Evidently report.
+
+```bash
+# Rebuild the reference after promoting a new model
+uv run python oily/build_reference.py --model <checkpoint.pt>
+
+# Send simulated traffic to the skin type API (normal, dark or blurred photos)
+uv run python scripts/simulate_traffic.py --mode dark -n 10
+```
+
+## Retraining (Airflow)
+
+The `retrain_oily` DAG retrains the skin type model when at least 5 new labeled photos
+have been received since the last retraining, compares it with the champion on the fixed
+test set, and publishes it on the Hub if it is better
+(decision record: [`docs/adr/004-reentrainement-et-rollback.md`](docs/adr/004-reentrainement-et-rollback.md)).
+
+Airflow runs locally, outside Docker, to train on the Apple GPU:
+
+```bash
+# Install once
+uv tool install "apache-airflow==3.4.0" --with-executables-from apache-airflow-core --python 3.12 \
+  -c https://raw.githubusercontent.com/apache/airflow/constraints-3.4.0/constraints-3.12.txt
+
+# Start (UI at http://localhost:8080, user "admin",
+# password in .airflow/simple_auth_manager_passwords.json.generated)
+./airflow/start.sh
+```
+
+The DAG runs daily; it can also be triggered from the UI with the `force` parameter
+(train below the threshold and publish even if the challenger is not better).
+Each step can be run on its own:
+
+```bash
+uv run --env-file .env python -m retraining.cli check --workdir /tmp/glowup-retrain
+```
+
+Steps: `check`, `download`, `compare`, `publish`, `mark-done`. Training itself is `oily/train.py`.

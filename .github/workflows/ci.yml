@@ -1,0 +1,21 @@
+name: CI
+
+# Tests sur chaque push de branche et chaque pull request vers main.
+# Le CD (cd.yml) réutilise ce workflow avant tout déploiement.
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+    branches: [main]
+  workflow_call:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run pytest -q

@@ -24,41 +24,49 @@ and recommendation.
 |-----------|-----------------------|
 | **Purpose limitation** | The photo is used only for the skin diagnosis; no other use. |
 | **Data minimization** | Only the photo is required; no name, email, or account. |
-| **Storage limitation** | The photo is processed **in memory and never written to disk** or to a database. |
+| **Storage limitation** | The photo sent for analysis is processed in memory and never saved. A photo is kept only if the user explicitly consents (for retraining), and is deleted automatically after 90 days. |
 | **Integrity & confidentiality** | Inference runs server-side within the Docker network; no secret is committed (`.env` is git-ignored). |
 
 ## Measures implemented in the code
 
-- **No persistence of the photo.** The `acne` and `oily` services read the uploaded
-  file into memory (`await file.read()`), run inference, and return only the predicted
-  labels. The image is never saved.
-- **The photo never leaves the analysis pipeline.** The `product` service — and
-  therefore the external LLM (Groq) — receives **only** the derived labels
-  (`skin_type`, `acne`) and the user's preferences, **not the image**. No face data is
-  sent to any third party.
-- **No user database.** The Chroma vectorstore holds only the **public product
-  catalog** (Kaggle datasets), which contains no personal data.
-- **Secrets management.** The Groq API key is provided via a git-ignored `.env`
-  file; `.env.example` documents the structure without values.
+- **Analysis without persistence.** The `acne` and `oily` services read the uploaded file
+  in memory, run inference and return only the predicted labels.
+- **Prediction logs without the image.** For each skin type prediction, the logger stores
+  the predicted class, the confidence, whether a face was detected and aggregate image
+  statistics (brightness, contrast, sharpness, mean colors). These do not allow the face
+  to be reconstructed.
+- **Photo stored only with explicit consent.** In the feedback form, a dedicated checkbox
+  explains that the photo will be used to improve the model and deleted after 90 days.
+  Without it, the app does not send the photo, and the logger rejects any photo whose
+  payload says `image_consent: false`.
+- **Single holder of credentials.** Only the logger service holds the AWS keys. The bucket
+  is private, encrypted at rest, in `eu-north-1` (European Union), and the IAM user is
+  limited to this bucket. The local retraining pipeline uses the same key
+  (see `docs/adr/004-reentrainement-et-rollback.md`).
+- **The photo never reaches the LLM.** The `product` service, and therefore Groq, receives
+  only the derived labels and the user's preferences.
+- **Secrets management.** Keys are provided through a git-ignored `.env` file locally and
+  through Hugging Face Space secrets in production; `.env.example` documents the variables.
 
 ## Third parties (sub-processors)
 
-- **Groq** (LLM inference): receives a text profile (skin type, acne flag,
-  preferences) and product descriptions to generate explanations. **No image and no
-  identifying data** are transmitted.
+- **Hugging Face** (hosting of the services).
+- **AWS S3** (storage of logs and consented photos, European Union region).
+- **Groq** (LLM inference): receives a text profile (skin type, acne flag, preferences)
+  and product descriptions. **No image and no identifying data** are transmitted.
 
 ## User rights
 
-Because no personal data is stored, there is nothing to retain, rectify, or delete
-after a session ends. The user controls the only input (their photo) and can stop at
-any time; closing the session removes the in-memory image.
+- **Erasure:** after sending feedback, the user gets a reference. Entering it in
+  "Supprimer mes données" deletes the feedback and the photo (`DELETE /feedback/{id}`).
+- **Withdrawal of consent:** same mechanism; no photo is kept without a new consent.
+- No account, name or e-mail is collected.
 
 ## Residual risks & recommended measures
 
-- **Explicit consent notice**: add a clear consent checkbox/notice in the Streamlit UI
-  **before** the upload step, stating the purpose and the no-storage policy.
-- **In-transit encryption**: serve the app over HTTPS in production (the local demo
-  runs over the internal Docker network / localhost).
-- **Generated-data bias**: the skin-type model was partly trained on AI-generated
-  images; predictions are indicative and **not a medical diagnosis** — this disclaimer
-  should be shown to the user.
+- **Medical disclaimer:** the result is indicative and not a medical diagnosis; this should
+  be stated under the results in the app.
+- **Generated-data bias:** the skin-type model was largely trained on AI-generated images;
+  performance across skin tones has not been measured (see `docs/cahier_des_charges.md`).
+- **Reference loss:** a user who loses their reference cannot request deletion; the
+  90-day automatic deletion still applies.
