@@ -36,6 +36,9 @@ monitoring/mlruns/*
 mlruns/
 mlflow.db
 
+# ── Airflow local (base SQLite, logs) ─────────────────────────────────
+.airflow/
+
 # ── Variables d'environnement ────────────────────────────────────────
 .env
 *.env

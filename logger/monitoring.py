@@ -1,5 +1,6 @@
 """Monitoring du modèle de type de peau : dérive des données (Evidently), santé du modèle, alertes."""
 
+from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
@@ -13,7 +14,7 @@ DRIFT_COLUMNS = [*STAT_COLUMNS, "prediction"]
 # Seuils d'alerte (valeurs de démonstration, à ajuster avec plus de trafic).
 MIN_PREDICTIONS = 5  # En dessous, un test de dérive n'a pas de sens.
 DRIFT_SHARE_THRESHOLD = 0.5  # Part des colonnes en dérive.
-MIN_CONFIDENCE = 0.6  # Référence : 0,83.
+MIN_CONFIDENCE = 0.6  # Référence : 0,97.
 MIN_FACE_DETECTED_RATE = 0.8  # Référence : 0,93.
 MIN_FEEDBACK_ACCURACY = 0.7
 MIN_FEEDBACKS = 5
@@ -43,6 +44,16 @@ def feedback_accuracy(records: list[dict]) -> float | None:
     if not records:
         return None
     return sum(bool(r["skin_type_correct"]) for r in records) / len(records)
+
+
+def new_image_count(feedbacks: list[dict], since: datetime | None) -> int:
+    """Photos labellisées reçues après le dernier réentraînement (toutes s'il n'y en a pas eu)."""
+    return sum(
+        1
+        for r in feedbacks
+        if r.get("image_key")
+        and (since is None or datetime.fromisoformat(r["timestamp"]) > since)
+    )
 
 
 def is_drifted(method: str, value: float, threshold: float) -> bool:

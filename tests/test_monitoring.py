@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 import pytest
 from monitoring import (
     RETRAIN_MIN_IMAGES,
@@ -6,6 +8,7 @@ from monitoring import (
     feedback_accuracy,
     is_drifted,
     load_reference,
+    new_image_count,
 )
 
 
@@ -92,3 +95,13 @@ def test_feedback_accuracy_and_drift_direction():
     assert is_drifted("K-S p_value", 0.01, 0.05)
     assert not is_drifted("K-S p_value", 0.5, 0.05)
     assert is_drifted("Wasserstein distance (normed)", 0.2, 0.1)
+
+
+def test_new_image_count_keeps_photos_after_last_training():
+    feedbacks = [
+        {"image_key": "images/dry/a.jpg", "timestamp": "2026-12-01T10:00:00+00:00"},
+        {"image_key": "images/oily/b.png", "timestamp": "2026-12-03T10:00:00+00:00"},
+        {"timestamp": "2026-12-03T11:00:00+00:00"},
+    ]
+    assert new_image_count(feedbacks, None) == 2
+    assert new_image_count(feedbacks, datetime(2026, 12, 2, tzinfo=UTC)) == 1

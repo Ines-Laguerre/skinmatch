@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 
 import pandas as pd
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
-from monitoring import build_monitoring, load_reference
+from monitoring import build_monitoring, load_reference, new_image_count
 from pydantic import BaseModel, Field, ValidationError
 from storage import S3Storage
 
@@ -21,6 +21,8 @@ app = FastAPI(
 )
 
 IMAGE_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png"}
+# Écrit par le DAG de réentraînement (retraining/s3_data.py), qui ne partage pas ce code.
+RETRAINING_STATE_KEY = "retraining/state.json"
 SkinType = Literal["dry", "normal", "oily"]
 
 
@@ -137,6 +139,11 @@ def read_since(storage: S3Storage, keys: list[str], since: datetime) -> list[dic
     return [r for r in records if r and datetime.fromisoformat(r["timestamp"]) >= since]
 
 
+def last_trained_at(storage: S3Storage) -> datetime | None:
+    state = storage.get_json(RETRAINING_STATE_KEY)
+    return datetime.fromisoformat(state["last_trained_at"]) if state else None
+
+
 @app.get("/monitoring", summary="Dérive des données, santé du modèle et alertes")
 def monitoring(
     storage: Storage,
@@ -152,11 +159,12 @@ def monitoring(
             f"predictions/{since + timedelta(days=offset):%Y-%m-%d}/"
         )
     ]
+    feedbacks = [r for r in map(storage.get_json, storage.list_keys("feedback/")) if r]
     result = build_monitoring(
         get_reference(),
         read_since(storage, prediction_keys, since),
-        read_since(storage, storage.list_keys("feedback/"), since),
-        len(storage.list_keys("images/")),
+        [r for r in feedbacks if datetime.fromisoformat(r["timestamp"]) >= since],
+        new_image_count(feedbacks, last_trained_at(storage)),
     )
     if not html:
         result["report_html"] = None

@@ -141,3 +141,12 @@ def test_monitoring_counts_predictions_feedback_and_images(client):
     assert result["n_predictions"] == 6 and result["enough_data"] is True
     assert result["n_feedbacks"] == 1 and result["labeled_images"] == 1
     assert result["report_html"] is None
+
+
+def test_monitoring_counts_only_images_after_last_training(client, storage):
+    post_feedback(client, files=IMAGE)
+    assert client.get("/monitoring").json()["labeled_images"] == 1
+    storage.put_json(
+        "retraining/state.json", {"last_trained_at": "2999-01-01T00:00:00+00:00"}
+    )
+    assert client.get("/monitoring").json()["labeled_images"] == 0
