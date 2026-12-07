@@ -104,6 +104,11 @@ st.markdown("""
         font-weight: 400 !important;
     }
 
+    /* Streamlit place le texte du titre dans un span, sinon blanc (règle des span plus bas). */
+    [data-testid="stMarkdownContainer"] .headings span {
+        color: #7A6359 !important;
+    }
+
     .subtitle {
         font-family: serif;
         font-size: 24px;
@@ -224,8 +229,8 @@ st.markdown("""
         font-family: 'Oxygen', sans serif;
     }
 
-    /* Selector */          
-    .st-c4 {
+    /* Selector : sélecteur stable (les classes st-xx générées changent d'une page à l'autre). */
+    [data-testid="stSelectbox"] [data-baseweb="select"] {
         width: 80%;
         align-self: center;
         margin: 15px auto 0;
